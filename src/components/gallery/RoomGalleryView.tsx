@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { 
   Search, ArrowUpDown, Compass, Upload, History, 
-  Tags, BedDouble, Star, Image as ImageIcon, Eye, 
-  CheckCircle2, LogIn, LogOut, CreditCard, ShieldCheck, 
-  CheckSquare, Plus, DollarSign, Wallet, Building2, Pencil
+  Tags, Star, Image as ImageIcon, Eye, 
+  CheckCircle2, LogIn, LogOut, CreditCard, 
+  Building2, Pencil, LayoutGrid, Images, ChevronLeft, ChevronRight, X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Room } from '../../types';
+import { HotelGalleryImage, Room } from '../../types';
 import { isSameHotel } from '../../utils/hotelIsolation';
+import { buildGlobalSampleGallery } from '../../data/hotelRoomsSeed';
 import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { Tour360ViewerModal } from './Tour360ViewerModal';
 import { UploadRoomImagesModal } from './UploadRoomImagesModal';
@@ -41,6 +42,9 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<'All' | 'available' | 'occupied' | 'checked_in'>('All');
   const [guestHotelFilter, setGuestHotelFilter] = useState<string>('All');
   const [sortOrder, setSortOrder] = useState<'default' | 'lowest_price' | 'highest_price'>('default');
+  const [viewMode, setViewMode] = useState<'rooms' | 'photos'>('rooms');
+  const [selectedGalleryCategory, setSelectedGalleryCategory] = useState<string>('All');
+  const [activeGalleryIdx, setActiveGalleryIdx] = useState<number | null>(null);
 
   // Modal active states
   const [activeLightboxRoom, setActiveLightboxRoom] = useState<Room | null>(null);
@@ -55,6 +59,7 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
   const [guestActionRoom, setGuestActionRoom] = useState<Room | null>(null);
   const [paymentSuccessToast, setPaymentSuccessToast] = useState<string | null>(null);
 
+  useBackHandler(activeGalleryIdx !== null, () => setActiveGalleryIdx(null), 'gallery-photo-lightbox');
   useBackHandler(Boolean(activeLightboxRoom), () => setActiveLightboxRoom(null), 'room-lightbox');
   useBackHandler(Boolean(active360TourRoom), () => setActive360TourRoom(null), 'room-360');
   useBackHandler(showUploadModal, () => setShowUploadModal(false), 'room-upload');
@@ -124,6 +129,73 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
     filtered = [...filtered].sort((a, b) => b.pricePerNight - a.pricePerNight);
   }
 
+  // Build scoped hotel gallery showcase (10 distinct sample images per registered hotel + custom uploaded photos)
+  const galleryBranches = useMemo(() => {
+    const source = isGuest ? activeHotels : branches || [];
+    if (isGuest) {
+      return guestHotelFilter === 'All'
+        ? source
+        : source.filter(b => isSameHotel(b.name, guestHotelFilter));
+    }
+    if (isAdmin && (!effectiveBranch || effectiveBranch === 'All Branches')) {
+      return source;
+    }
+    return effectiveBranch ? source.filter(b => isSameHotel(b.name, effectiveBranch)) : [];
+  }, [isGuest, isAdmin, activeHotels, branches, guestHotelFilter, effectiveBranch]);
+
+  const showcaseGallery = useMemo<HotelGalleryImage[]>(
+    () => buildGlobalSampleGallery(galleryBranches, hotelRooms),
+    [galleryBranches, hotelRooms]
+  );
+
+  const galleryCategories = useMemo(
+    () => Array.from(new Set(showcaseGallery.map(item => item.category))),
+    [showcaseGallery]
+  );
+
+  const filteredGallery = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return showcaseGallery.filter(item => {
+      const matchesCat =
+        selectedGalleryCategory === 'All' || item.category === selectedGalleryCategory;
+      const matchesSearch =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.branch.toLowerCase().includes(q) ||
+        item.caption.toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [showcaseGallery, selectedGalleryCategory, searchQuery]);
+
+  const totalRoomPhotos = useMemo(
+    () => hotelRooms.reduce((sum, r) => sum + (r.images?.length || 1), 0),
+    [hotelRooms]
+  );
+
+  useEffect(() => {
+    if (activeGalleryIdx === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveGalleryIdx(null);
+      else if (e.key === 'ArrowRight') {
+        setActiveGalleryIdx(prev =>
+          prev === null || filteredGallery.length === 0 ? null : (prev + 1) % filteredGallery.length
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setActiveGalleryIdx(prev =>
+          prev === null || filteredGallery.length === 0
+            ? null
+            : (prev - 1 + filteredGallery.length) % filteredGallery.length
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeGalleryIdx, filteredGallery.length]);
+
+  const activeGalleryPhoto =
+    activeGalleryIdx !== null ? filteredGallery[activeGalleryIdx] || null : null;
+
   return (
     <div className="space-y-6">
       {/* Top Banner Header */}
@@ -138,13 +210,24 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
           </h1>
           <p className="text-xs sm:text-sm text-[#a19b8f] leading-relaxed">
             {isGuest
-              ? 'Browse every room from all registered hotels. When you book a room, your booking form goes directly to the hotel that owns it.'
+              ? 'Browse every room and photo across all registered hotels. When you book a room, your booking form goes directly to the hotel that owns it.'
               : isAdmin
               ? 'Read-only gallery preview across hotels. Image uploads are handled exclusively by Hotel Managers and Reception staff.'
               : isReception
               ? 'Upload room photos for your assigned hotel only. Pricing and category settings are managed by your Hotel Manager.'
               : 'High-resolution galleries with real-time live check-in indicators. Uploads save strictly to your hotel database.'}
           </p>
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-bold text-[#cad8ce]">
+            <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
+              {galleryBranches.length} {galleryBranches.length === 1 ? 'Hotel' : 'Hotels'}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
+              {hotelRooms.length} Rooms
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-[#2c5530]/60 border border-[#3e7544] text-[#b7e3bd]">
+              {showcaseGallery.length} Showcase Photos • {totalRoomPhotos} Room Photos
+            </span>
+          </div>
         </div>
 
         {/* Action Buttons — strictly enforced per role */}
@@ -208,6 +291,32 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* View Mode Toggle: Rooms vs Global Photo Showcase */}
+            <div className="flex items-center gap-1 bg-[#f8f5f0] dark:bg-[#181f19] p-1 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
+              <button
+                onClick={() => setViewMode('rooms')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'rooms'
+                    ? 'bg-[#2c5530] text-white shadow-xs'
+                    : 'text-[#5a6a5d] dark:text-[#cad8ce] hover:text-[#2c332d]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Rooms ({filtered.length})</span>
+              </button>
+              <button
+                onClick={() => setViewMode('photos')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'photos'
+                    ? 'bg-[#2c5530] text-white shadow-xs'
+                    : 'text-[#5a6a5d] dark:text-[#cad8ce] hover:text-[#2c332d]'
+                }`}
+              >
+                <Images className="w-3.5 h-3.5" />
+                <span>Photos ({showcaseGallery.length})</span>
+              </button>
+            </div>
+
             {/* Global Gallery Hotel Filter (Guests only) */}
             {isGuest && (
               <div className="flex items-center gap-2 bg-[#f8f5f0] dark:bg-[#181f19] px-3 py-2 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
@@ -228,73 +337,165 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
               </div>
             )}
 
-            {/* Availability Filter */}
-            <div className="flex items-center gap-1 bg-[#f8f5f0] dark:bg-[#181f19] p-1 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
-              <span className="text-[#8a8a8a] px-2 text-[11px]">Live Status:</span>
-              {(['All', 'available', 'occupied', 'checked_in'] as const).map(st => (
-                <button
-                  key={st}
-                  onClick={() => setSelectedStatus(st)}
-                  className={`px-3 py-1 rounded-xl text-xs capitalize transition cursor-pointer ${
-                    selectedStatus === st
-                      ? 'bg-[#2c5530] text-white font-bold shadow-xs'
-                      : 'text-[#5a6a5d] dark:text-[#cad8ce] hover:text-[#2c332d]'
-                  }`}
-                >
-                  {st === 'checked_in' ? 'Live In-House' : st}
-                </button>
-              ))}
-            </div>
+            {/* Availability Filter (Rooms mode only) */}
+            {viewMode === 'rooms' && (
+              <div className="flex items-center gap-1 bg-[#f8f5f0] dark:bg-[#181f19] p-1 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
+                <span className="text-[#8a8a8a] px-2 text-[11px]">Live Status:</span>
+                {(['All', 'available', 'occupied', 'checked_in'] as const).map(st => (
+                  <button
+                    key={st}
+                    onClick={() => setSelectedStatus(st)}
+                    className={`px-3 py-1 rounded-xl text-xs capitalize transition cursor-pointer ${
+                      selectedStatus === st
+                        ? 'bg-[#2c5530] text-white font-bold shadow-xs'
+                        : 'text-[#5a6a5d] dark:text-[#cad8ce] hover:text-[#2c332d]'
+                    }`}
+                  >
+                    {st === 'checked_in' ? 'Live In-House' : st}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {/* Price Sorting Dropdown */}
-            <div className="flex items-center gap-2 bg-[#f8f5f0] dark:bg-[#181f19] px-3 py-2 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
-              <ArrowUpDown className="w-4 h-4 text-[#5a6a5d]" />
-              <select
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as any)}
-                className="bg-transparent text-[#2c332d] dark:text-[#f8f5f0] text-xs font-semibold focus:outline-none cursor-pointer"
-              >
-                <option value="default" className="dark:bg-[#212922]">Default Sort</option>
-                <option value="lowest_price" className="dark:bg-[#212922]">Lowest Price First</option>
-                <option value="highest_price" className="dark:bg-[#212922]">Highest Price First</option>
-              </select>
-            </div>
+            {/* Price Sorting Dropdown (Rooms mode only) */}
+            {viewMode === 'rooms' && (
+              <div className="flex items-center gap-2 bg-[#f8f5f0] dark:bg-[#181f19] px-3 py-2 rounded-2xl border border-[#e2ddd4] dark:border-[#354337] text-xs font-medium">
+                <ArrowUpDown className="w-4 h-4 text-[#5a6a5d]" />
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as any)}
+                  className="bg-transparent text-[#2c332d] dark:text-[#f8f5f0] text-xs font-semibold focus:outline-none cursor-pointer"
+                >
+                  <option value="default" className="dark:bg-[#212922]">Default Sort</option>
+                  <option value="lowest_price" className="dark:bg-[#212922]">Lowest Price First</option>
+                  <option value="highest_price" className="dark:bg-[#212922]">Highest Price First</option>
+                </select>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Category Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pt-2 border-t border-[#ede8e0] dark:border-[#2b362d] pb-1">
-          <button
-            onClick={() => setSelectedCategory('All')}
-            className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-              selectedCategory === 'All'
-                ? 'bg-[#2c5530] text-white shadow-xs'
-                : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
-            }`}
-          >
-            All Categories ({hotelRooms.length})
-          </button>
-          {categories.map((cat) => {
-            const count = hotelRooms.filter(r => r.category === cat).length;
-            return (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-[#2c5530] text-white font-bold shadow-xs'
-                    : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
-                }`}
-              >
-                {cat} ({count})
-              </button>
-            );
-          })}
-        </div>
+        {viewMode === 'rooms' ? (
+          <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pt-2 border-t border-[#ede8e0] dark:border-[#2b362d] pb-1">
+            <button
+              onClick={() => setSelectedCategory('All')}
+              className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                selectedCategory === 'All'
+                  ? 'bg-[#2c5530] text-white shadow-xs'
+                  : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
+              }`}
+            >
+              All Categories ({hotelRooms.length})
+            </button>
+            {categories.map((cat) => {
+              const count = hotelRooms.filter(r => r.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                    selectedCategory === cat
+                      ? 'bg-[#2c5530] text-white font-bold shadow-xs'
+                      : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pt-2 border-t border-[#ede8e0] dark:border-[#2b362d] pb-1">
+            <button
+              onClick={() => setSelectedGalleryCategory('All')}
+              className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                selectedGalleryCategory === 'All'
+                  ? 'bg-[#2c5530] text-white shadow-xs'
+                  : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
+              }`}
+            >
+              All Photos ({showcaseGallery.length})
+            </button>
+            {galleryCategories.map((cat) => {
+              const count = showcaseGallery.filter(item => item.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedGalleryCategory(cat)}
+                  className={`px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                    selectedGalleryCategory === cat
+                      ? 'bg-[#2c5530] text-white font-bold shadow-xs'
+                      : 'bg-[#f8f5f0] dark:bg-[#181f19] text-[#5a6a5d] dark:text-[#cad8ce]'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
+      {/* Global Photo Showcase Grid */}
+      {viewMode === 'photos' ? (
+        filteredGallery.length === 0 ? (
+          <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#212922] border border-[#e2ddd4] dark:border-[#354337] space-y-3">
+            <ImageIcon className="w-12 h-12 mx-auto text-[#8a8a8a]" />
+            <h3 className="text-base font-bold text-[#2c332d] dark:text-[#f8f5f0]">No gallery photos matched your criteria</h3>
+            <p className="text-xs text-[#8a8a8a]">Try selecting another hotel or category filter.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filteredGallery.map((item, idx) => (
+              <motion.button
+                key={item.id}
+                type="button"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, delay: Math.min(idx * 0.02, 0.24) }}
+                onClick={() => setActiveGalleryIdx(idx)}
+                className="group text-left rounded-3xl bg-white dark:bg-[#212922] border border-[#e2ddd4] dark:border-[#354337] overflow-hidden shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col"
+              >
+                <div className="relative h-52 w-full overflow-hidden bg-black">
+                  <img
+                    src={item.imageUrl}
+                    alt={`${item.title} — ${item.branch}`}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30" />
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                    <span className="px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-white text-[10px] font-bold uppercase tracking-wider">
+                      {item.category}
+                    </span>
+                    <span className="p-1.5 rounded-full bg-black/60 text-white/90 opacity-0 group-hover:opacity-100 transition">
+                      <Eye className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="absolute bottom-3 left-3 right-3">
+                    <h3 className="text-sm font-extrabold text-white leading-snug line-clamp-1">
+                      {item.title}
+                    </h3>
+                    <span className="text-[11px] font-semibold text-[#b7e3bd] line-clamp-1">
+                      {item.branch.split('(')[0].trim()}
+                    </span>
+                  </div>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-[11px] text-[#5a6a5d] dark:text-[#cad8ce] line-clamp-2 leading-relaxed">
+                    {item.caption}
+                  </p>
+                </div>
+              </motion.button>
+            ))}
+          </div>
+        )
+      ) : null}
+
       {/* Room Photo Cards Grid with Live Sync Indicators */}
-      {filtered.length === 0 ? (
+      {viewMode === 'rooms' && (
+        filtered.length === 0 ? (
         <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#212922] border border-[#e2ddd4] dark:border-[#354337] space-y-3">
           <ImageIcon className="w-12 h-12 mx-auto text-[#8a8a8a]" />
           <h3 className="text-base font-bold text-[#2c332d] dark:text-[#f8f5f0]">No rooms matched your criteria</h3>
@@ -509,6 +710,98 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
               </motion.div>
             );
           })}
+        </div>
+        )
+      )}
+
+      {/* Full-Screen Global Photo Lightbox */}
+      {activeGalleryPhoto && activeGalleryIdx !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6"
+          onClick={e => {
+            if (e.target === e.currentTarget) setActiveGalleryIdx(null);
+          }}
+        >
+          <div className="relative w-full max-w-5xl bg-[#111713] border border-[#2d3a30] rounded-3xl overflow-hidden shadow-2xl text-white">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/10">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-bold text-[#b7e3bd]">
+                  <span>{activeGalleryIdx + 1} / {filteredGallery.length}</span>
+                  <span>•</span>
+                  <span className="truncate">{activeGalleryPhoto.branch}</span>
+                </div>
+                <h3 className="text-sm sm:text-base font-extrabold truncate">
+                  {activeGalleryPhoto.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveGalleryIdx(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                aria-label="Close photo preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative bg-black flex items-center justify-center h-[52vh] sm:h-[62vh]">
+              <img
+                src={activeGalleryPhoto.imageUrl}
+                alt={activeGalleryPhoto.title}
+                className="max-h-full max-w-full object-contain"
+              />
+              {filteredGallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveGalleryIdx(
+                        (activeGalleryIdx - 1 + filteredGallery.length) % filteredGallery.length
+                      )
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-2xl bg-black/70 hover:bg-[#2c5530] border border-white/20 text-white transition cursor-pointer"
+                    aria-label="Previous photo"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveGalleryIdx((activeGalleryIdx + 1) % filteredGallery.length)
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-2xl bg-black/70 hover:bg-[#2c5530] border border-white/20 text-white transition cursor-pointer"
+                    aria-label="Next photo"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10">
+              <div className="space-y-1 min-w-0">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#2c5530]/60 text-[#b7e3bd] text-[10px] font-bold uppercase tracking-wider">
+                  {activeGalleryPhoto.category}
+                </span>
+                <p className="text-xs text-[#cad8ce] leading-relaxed">
+                  {activeGalleryPhoto.caption}
+                </p>
+              </div>
+              {isGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestHotelFilter(activeGalleryPhoto.branch);
+                    setActiveGalleryIdx(null);
+                    setViewMode('rooms');
+                  }}
+                  className="shrink-0 px-4 py-2.5 rounded-2xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold transition cursor-pointer"
+                >
+                  View Hotel Rooms
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

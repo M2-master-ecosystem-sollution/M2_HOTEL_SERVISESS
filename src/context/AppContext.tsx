@@ -45,7 +45,12 @@ import {
   LiveModuleStatus,
   LiveModuleCategory
 } from '../types';
-import { ensureTwentyRoomsForBranch, seedTwentyRoomsPerHotel } from '../data/hotelRoomsSeed';
+import {
+  buildSampleGalleryImagesForHotel,
+  ensureTenImagesPerRoom,
+  ensureTwentyRoomsForBranch,
+  seedTwentyRoomsPerHotel
+} from '../data/hotelRoomsSeed';
 import { INITIAL_LIVE_MODULES, bumpSemver, formatModuleTimestamp, resolveModuleIdForTab } from '../data/liveModules';
 import { getHotelId, persistHotelPartition, removeHotelPartition, resolveScopedHotelBranch } from '../utils/hotelIsolation';
 import {
@@ -658,7 +663,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [rooms, setRooms] = useState<Room[]>(() => {
     const storedBranches = loadStoredArray('m2_branches_v1', INITIAL_BRANCHES);
     const storedRooms = loadStoredArray('m2_rooms_v1', INITIAL_ROOMS);
-    return seedTwentyRoomsPerHotel(storedBranches, storedRooms);
+    return ensureTenImagesPerRoom(
+      seedTwentyRoomsPerHotel(storedBranches, storedRooms),
+      storedBranches
+    );
   });
   const [staff, setStaff] = useState<StaffMember[]>(() => loadStoredArray('m2_staff_v1', INITIAL_STAFF));
   const [loginCodes, setLoginCodes] = useState<ReceptionLoginCode[]>(() => loadStoredArray('m2_login_codes_v1', INITIAL_LOGIN_CODES));
@@ -1049,7 +1057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { saveStoredValue('m2_module_audit_logs_v1', moduleAuditLogs.slice(0, 300)); }, [moduleAuditLogs]);
   // Maintain an isolated localStorage database partition per registered hotel
   useEffect(() => {
-    branches.forEach(branch => {
+    branches.forEach((branch, idx) => {
       persistHotelPartition(branch, {
         rooms,
         services: roomServices,
@@ -1057,7 +1065,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bookings,
         orders,
         payments,
-        staff
+        staff,
+        gallery: buildSampleGalleryImagesForHotel(branch.name, idx)
       });
     });
   }, [branches, rooms, roomServices, schedules, bookings, orders, payments, staff]);
@@ -2019,7 +2028,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     const nextBranches = [...branches, newBranch];
     setBranches(nextBranches);
-    const starterRooms = ensureTwentyRoomsForBranch(newBranch.name, rooms, nextBranches.length - 1);
+    const branchIndex = nextBranches.length - 1;
+    const starterRooms = ensureTwentyRoomsForBranch(newBranch.name, rooms, branchIndex);
+    const starterGallery = buildSampleGalleryImagesForHotel(newBranch.name, branchIndex);
     setRooms(prev => {
       const existingIds = new Set(prev.map(r => r.id));
       const newAdditions = starterRooms.filter(r => !existingIds.has(r.id));
@@ -2032,9 +2043,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bookings: [],
       orders: [],
       payments: [],
-      staff: []
+      staff: [],
+      gallery: starterGallery
     });
-    addAuditLog('BRANCH_CREATED', `Created new hotel & 20 sample rooms for ${branchData.name} in ${branchData.city}`, branchData.name);
+    addAuditLog('BRANCH_CREATED', `Created new hotel, 20 sample rooms & 10 gallery photos for ${branchData.name} in ${branchData.city}`, branchData.name);
     syncHotelWorkspaceToCloud(newBranch).catch(() => {});
   };
 
@@ -2384,18 +2396,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         receptionAdminsCount: 0,
         roomServicesCount: 0
       };
+      const nextIndex = branches.length;
+      const starterRooms = ensureTwentyRoomsForBranch(autoBranch.name, rooms, nextIndex);
+      const starterGallery = buildSampleGalleryImagesForHotel(autoBranch.name, nextIndex);
       setBranches(prev => [...prev, autoBranch]);
+      setRooms(prev => {
+        const existingIds = new Set(prev.map(r => r.id));
+        const newAdditions = starterRooms.filter(r => !existingIds.has(r.id));
+        return newAdditions.length > 0 ? [...prev, ...newAdditions] : prev;
+      });
       persistHotelPartition(autoBranch, {
-        rooms: [],
+        rooms: starterRooms,
         services: [],
         schedules: [],
         bookings: [],
         orders: [],
         payments: [],
-        staff: []
+        staff: [],
+        gallery: starterGallery
       });
       syncHotelWorkspaceToCloud(autoBranch).catch(() => {});
-      addAuditLog('BRANCH_CREATED', `Auto-registered hotel "${cleanBranch}" during manager provisioning for ${cleanName}.`, cleanBranch);
+      addAuditLog('BRANCH_CREATED', `Auto-registered hotel "${cleanBranch}" with 20 sample rooms & 10 gallery photos during manager provisioning for ${cleanName}.`, cleanBranch);
     }
 
     const cloudSynced = await syncManagerAccountToCloud(newAccount, true);
@@ -3771,7 +3792,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const restoreToSnapshot = (id: string) => {
     const point = restorePoints.find(p => p.id === id);
     if (!point) return;
-    setRooms(INITIAL_ROOMS);
+    setRooms(
+      ensureTenImagesPerRoom(
+        seedTwentyRoomsPerHotel(branches, INITIAL_ROOMS),
+        branches
+      )
+    );
     setBookings(INITIAL_BOOKINGS);
     setPayments(INITIAL_PAYMENTS);
     setStaff(INITIAL_STAFF);

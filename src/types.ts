@@ -176,6 +176,17 @@ export interface UploadHistoryItem {
   branch?: string;
 }
 
+export interface HotelGalleryImage {
+  id: string;
+  branch: string;
+  title: string;
+  category: string;
+  imageUrl: string;
+  caption: string;
+  isSample: boolean;
+  addedAt: string;
+}
+
 export interface BookingPaymentDetails {
   bankName: string;
   accountNumber: string;

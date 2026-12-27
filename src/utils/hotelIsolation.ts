@@ -7,7 +7,8 @@ import {
   Order,
   Payment,
   StaffMember,
-  PortalType
+  PortalType,
+  HotelGalleryImage
 } from '../types';
 
 export const HOTEL_DB_PREFIX = 'm2_hotel_db_';
@@ -55,6 +56,7 @@ export interface HotelDatabasePartition {
   orders: Order[];
   payments: Payment[];
   staff: StaffMember[];
+  gallery: HotelGalleryImage[];
   updatedAt: string;
 }
 
@@ -72,6 +74,7 @@ export function persistHotelPartition(
     orders: Order[];
     payments: Payment[];
     staff: StaffMember[];
+    gallery?: HotelGalleryImage[];
   }
 ): HotelDatabasePartition {
   const hotelId = getHotelId(branch.name, [branch]);
@@ -85,6 +88,7 @@ export function persistHotelPartition(
     orders: data.orders.filter(o => isSameHotel(o.branch, branch.name)),
     payments: data.payments.filter(p => isSameHotel(p.branch, branch.name)),
     staff: data.staff.filter(st => isSameHotel(st.branch, branch.name)),
+    gallery: (data.gallery || []).filter(g => isSameHotel(g.branch, branch.name)),
     updatedAt: new Date().toISOString()
   };
 
@@ -103,6 +107,10 @@ export function persistHotelPartition(
         JSON.stringify(partition.schedules)
       );
       window.localStorage.setItem(
+        getHotelPartitionKey(hotelId, 'gallery'),
+        JSON.stringify(partition.gallery)
+      );
+      window.localStorage.setItem(
         getHotelPartitionKey(hotelId, 'records'),
         JSON.stringify({
           hotelId,
@@ -111,6 +119,7 @@ export function persistHotelPartition(
           orders: partition.orders,
           payments: partition.payments,
           staffCount: partition.staff.length,
+          galleryCount: partition.gallery.length,
           updatedAt: partition.updatedAt
         })
       );
@@ -128,7 +137,7 @@ export function persistHotelPartition(
 export function removeHotelPartition(branch: HotelBranch): void {
   if (typeof window === 'undefined') return;
   const hotelId = getHotelId(branch.name, [branch]);
-  const cols = ['rooms', 'services', 'schedules', 'records'];
+  const cols = ['rooms', 'services', 'schedules', 'gallery', 'records'];
   cols.forEach(col => {
     try {
       window.localStorage.removeItem(getHotelPartitionKey(hotelId, col));

@@ -1,4 +1,4 @@
-import { Room } from '../types';
+import { HotelGalleryImage, Room } from '../types';
 
 /**
  * Curated luxury hotel photography URLs verified from Unsplash.
@@ -24,7 +24,94 @@ const ROOM_IMAGE_POOL: string[] = [
   'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
   'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?auto=format&fit=crop&w=1200&q=80',
   'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?auto=format&fit=crop&w=1200&q=80'
+  'https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1431540015161-0bf868a2d407?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1541832676-9b763b0239ab?auto=format&fit=crop&w=1200&q=80'
+];
+
+interface GalleryTemplateSpec {
+  key: string;
+  title: string;
+  category: string;
+  caption: string;
+  imageIdx: number;
+}
+
+const TEN_HOTEL_GALLERY_TEMPLATES: GalleryTemplateSpec[] = [
+  {
+    key: 'pool-view',
+    title: 'Infinity Pool & Resort Deck',
+    category: 'Exterior & Pool',
+    caption: 'Sunlit poolside sanctuary with private cabanas and evening architectural lighting.',
+    imageIdx: 20
+  },
+  {
+    key: 'grand-suite',
+    title: 'Signature Royal Suite',
+    category: 'Executive Suite',
+    caption: 'Spacious king suite crafted with warm timber accents, plush bedding, and skyline views.',
+    imageIdx: 0
+  },
+  {
+    key: 'resort-terrace',
+    title: 'Sunset Courtyard & Lounge',
+    category: 'Exterior & Pool',
+    caption: 'Open-air relaxation terrace framed by landscaped gardens and tranquil water reflections.',
+    imageIdx: 8
+  },
+  {
+    key: 'presidential-bedroom',
+    title: 'Presidential Master Bedroom',
+    category: 'Presidential Suite',
+    caption: 'Floor-to-ceiling panoramic windows with bespoke hospitality furniture and soft ambient lighting.',
+    imageIdx: 5
+  },
+  {
+    key: 'fine-dining',
+    title: 'Grand Dining Restaurant',
+    category: 'Dining Room',
+    caption: 'Fine dining ambiance serving curated continental and Nigerian signature dishes.',
+    imageIdx: 18
+  },
+  {
+    key: 'spa-sanctuary',
+    title: 'Wellness Spa & Relaxation Room',
+    category: 'Spa & Wellness',
+    caption: 'Holistic aromatherapy suites and peaceful thermal lounges designed for deep recovery.',
+    imageIdx: 23
+  },
+  {
+    key: 'banquet-gala',
+    title: 'Crystal Banquet & Gala Hall',
+    category: 'Banquet Hall',
+    caption: 'Grand chandelier ballroom arranged for royal weddings, gala nights, and celebrations.',
+    imageIdx: 16
+  },
+  {
+    key: 'executive-boardroom',
+    title: 'Executive Summit Boardroom',
+    category: 'Conference Hall',
+    caption: 'Acoustically treated conference room tailored for diplomatic meetings and corporate retreats.',
+    imageIdx: 22
+  },
+  {
+    key: 'deluxe-interior',
+    title: 'Boutique Deluxe Room Interior',
+    category: 'Deluxe Room',
+    caption: 'Calm neutral palette, ergonomic workspace, and crisp high-thread-count luxury linens.',
+    imageIdx: 14
+  },
+  {
+    key: 'gourmet-culinary',
+    title: 'Private Culinary Showcase',
+    category: 'Dining Room',
+    caption: 'Freshly plated chef tasting menu prepared daily for in-house and event guests.',
+    imageIdx: 24
+  }
 ];
 
 interface RoomTemplateSpec {
@@ -284,6 +371,8 @@ const TWENTY_ROOM_TEMPLATES: RoomTemplateSpec[] = [
 ];
 
 export const TARGET_SAMPLE_ROOMS_PER_HOTEL = 20;
+export const TARGET_SAMPLE_IMAGES_PER_ROOM = 10;
+export const SAMPLE_GALLERY_IMAGES_PER_HOTEL = 10;
 
 const slugifyBranch = (branchName: string): string =>
   branchName
@@ -339,9 +428,11 @@ export function ensureTwentyRoomsForBranch(
     usedIds.add(candidateId);
 
     const roundedPrice = Math.round((tpl.basePrice * priceVariance) / 5000) * 5000;
-    const primaryImg = ROOM_IMAGE_POOL[(tpl.imageIdx + branchIndex) % ROOM_IMAGE_POOL.length];
-    const secondaryImg = ROOM_IMAGE_POOL[(tpl.imageIdx + branchIndex + 3) % ROOM_IMAGE_POOL.length];
-    const tertiaryImg = ROOM_IMAGE_POOL[(tpl.imageIdx + branchIndex + 7) % ROOM_IMAGE_POOL.length];
+    const roomImages = pickUniqueImagesForSeed(
+      tpl.imageIdx + branchIndex * 3 + i,
+      TARGET_SAMPLE_IMAGES_PER_ROOM
+    );
+    const primaryImg = roomImages[0];
 
     const isReservedSample = i === 9 || i === 13;
 
@@ -360,7 +451,7 @@ export function ensureTwentyRoomsForBranch(
       branch: branchName,
       rating: tpl.rating,
       amenities: tpl.amenities,
-      images: [primaryImg, secondaryImg, tertiaryImg],
+      images: roomImages,
       coverImage: primaryImg,
       tour360Url: i % 3 === 0 ? primaryImg : undefined,
       tour360Type: 'panorama',
@@ -398,3 +489,158 @@ export function seedTwentyRoomsPerHotel(
 
   return changed ? result : existingRooms;
 }
+
+/**
+ * Deterministically selects `count` distinct luxury hotel image URLs from the verified pool.
+ */
+function pickUniqueImagesForSeed(startOffset: number, count: number, existing: string[] = []): string[] {
+  const result = [...existing.filter(Boolean)];
+  const seen = new Set(result);
+  const total = ROOM_IMAGE_POOL.length;
+  const safeStart = ((startOffset % total) + total) % total;
+
+  // Step by a value coprime to 26 (e.g., 3) so consecutive rooms look visually diverse
+  for (let step = 0; step < total && result.length < count; step++) {
+    const candidate = ROOM_IMAGE_POOL[(safeStart + step * 3) % total];
+    if (!seen.has(candidate)) {
+      seen.add(candidate);
+      result.push(candidate);
+    }
+  }
+  return result;
+}
+
+/**
+ * Non-destructively ensures every room across every registered hotel has at least
+ * 10 distinct gallery photos while strictly preserving existing/uploaded photos and coverImage.
+ */
+export function ensureTenImagesPerRoom(
+  existingRooms: Room[],
+  branches: Array<{ name: string }> = []
+): Room[] {
+  const branchIndexMap = new Map<string, number>();
+  branches.forEach((b, idx) => branchIndexMap.set(b.name.trim().toLowerCase(), idx));
+
+  let changed = false;
+  const updated = existingRooms.map((room, roomIdx) => {
+    const currentImages = Array.isArray(room.images) ? room.images.filter(Boolean) : [];
+    const baseImages =
+      currentImages.length > 0
+        ? currentImages
+        : room.coverImage
+        ? [room.coverImage]
+        : [];
+
+    if (baseImages.length >= TARGET_SAMPLE_IMAGES_PER_ROOM) {
+      return room;
+    }
+
+    const branchKey = (room.branch || '').trim().toLowerCase();
+    const branchIdx = branchIndexMap.get(branchKey) ?? hashOffset(branchKey);
+    const nextImages = pickUniqueImagesForSeed(
+      branchIdx * 5 + hashOffset(room.id) + roomIdx,
+      TARGET_SAMPLE_IMAGES_PER_ROOM,
+      baseImages
+    );
+
+    if (nextImages.length === currentImages.length) {
+      return room;
+    }
+
+    changed = true;
+    return {
+      ...room,
+      images: nextImages,
+      coverImage: room.coverImage || nextImages[0]
+    };
+  });
+
+  return changed ? updated : existingRooms;
+}
+
+/**
+ * Generates 10 curated sample gallery showcase images for a single registered hotel database.
+ * Rotated deterministically by hotel so each registered branch presents rich variety in Global Gallery.
+ */
+export function buildSampleGalleryImagesForHotel(
+  branchName: string,
+  branchIndex = 0
+): HotelGalleryImage[] {
+  const slug = slugifyBranch(branchName);
+  const rotation = (branchIndex * 2 + (hashOffset(branchName) % 7)) % ROOM_IMAGE_POOL.length;
+  const shortBranch = branchName.split('(')[0].trim() || branchName;
+  const stamp = new Date().toISOString().replace('T', ' ').substring(0, 16);
+
+  const usedUrls = new Set<string>();
+  return TEN_HOTEL_GALLERY_TEMPLATES.slice(0, SAMPLE_GALLERY_IMAGES_PER_HOTEL).map((tpl, idx) => {
+    let urlIdx = (tpl.imageIdx + rotation) % ROOM_IMAGE_POOL.length;
+    let guard = 0;
+    while (usedUrls.has(ROOM_IMAGE_POOL[urlIdx]) && guard < ROOM_IMAGE_POOL.length) {
+      urlIdx = (urlIdx + 1) % ROOM_IMAGE_POOL.length;
+      guard++;
+    }
+    const imageUrl = ROOM_IMAGE_POOL[urlIdx];
+    usedUrls.add(imageUrl);
+
+    return {
+      id: `gal-${slug}-${tpl.key}-${idx + 1}`,
+      branch: branchName,
+      title: `${tpl.title}`,
+      category: tpl.category,
+      imageUrl,
+      caption: `${tpl.caption} Featured at ${shortBranch}.`,
+      isSample: true,
+      addedAt: stamp
+    };
+  });
+}
+
+/**
+ * Builds the combined Global Gallery showcase collection across all active registered hotels
+ * (10 curated sample images per hotel) plus any unique custom-uploaded room photos.
+ */
+export function buildGlobalSampleGallery(
+  branches: Array<{ name: string }>,
+  rooms: Room[] = []
+): HotelGalleryImage[] {
+  const items: HotelGalleryImage[] = [];
+  const seenKey = new Set<string>();
+
+  branches.forEach((branch, idx) => {
+    const sampleSet = buildSampleGalleryImagesForHotel(branch.name, idx);
+    sampleSet.forEach(item => {
+      const key = `${branch.name.toLowerCase()}::${item.imageUrl}`;
+      if (!seenKey.has(key)) {
+        seenKey.add(key);
+        items.push(item);
+      }
+    });
+  });
+
+  // Include any custom-uploaded / data-URL or non-pool room images uploaded by Managers/Reception
+  const poolSet = new Set(ROOM_IMAGE_POOL);
+  const allowedBranches = new Set(branches.map(b => b.name.trim().toLowerCase()));
+  rooms.forEach(room => {
+    const bKey = (room.branch || '').trim().toLowerCase();
+    if (allowedBranches.size > 0 && !allowedBranches.has(bKey)) return;
+    (room.images || []).forEach((imgUrl, imgIdx) => {
+      if (!imgUrl || poolSet.has(imgUrl)) return;
+      const key = `${bKey}::${imgUrl}`;
+      if (seenKey.has(key)) return;
+      seenKey.add(key);
+      items.push({
+        id: `gal-room-${room.id}-${imgIdx}`,
+        branch: room.branch,
+        title: `${room.type} (Room #${room.number})`,
+        category: room.category,
+        imageUrl: imgUrl,
+        caption: room.description || `Uploaded photo for Room #${room.number} at ${room.branch}.`,
+        isSample: false,
+        addedAt: room.lastUpdated || new Date().toISOString().replace('T', ' ').substring(0, 16)
+      });
+    });
+  });
+
+  return items;
+}
+
