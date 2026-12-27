@@ -1,0 +1,463 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated PII and protected role field.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["guest", "reception", "manager", "admin"] },
+        "branch": { "type": "string", "maxLength": 120 },
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Hotel branch record managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "inactive", "maintenance"] },
+        "totalRooms": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "city", "status", "totalRooms", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Hotel room inventory and live housekeeping status.",
+      "type": "object",
+      "properties": {
+        "number": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "type": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "floor": { "type": "number" },
+        "pricePerNight": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "occupied", "reserved", "cleaning", "maintenance"] },
+        "assignedStaff": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "type", "category", "branch", "floor", "pricePerNight", "status", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Guest reservation record containing owner-scoped PII.",
+      "type": "object",
+      "properties": {
+        "guestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "checkIn": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "checkOut": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["confirmed", "checked_in", "checked_out", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending", "partially_paid", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["guestId", "guestName", "roomId", "roomNumber", "branch", "checkIn", "checkOut", "totalAmount", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "MaintenanceTicket": {
+      "title": "MaintenanceTicket",
+      "description": "Room housekeeping and repair ticket linked to an existing room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "issue": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "assignedTo": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "roomNumber", "branch", "issue", "priority", "assignedTo", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Direct support message between authenticated user and hotel team.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["guest", "reception", "manager", "admin"] },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branch": { "type": "string", "maxLength": 140 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "recipientId", "content", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and operational audit event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "branch": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "details", "createdAt"]
+    },
+    "ManagerAccount": {
+      "title": "ManagerAccount",
+      "description": "Super Admin provisioned hotel manager account with salted PBKDF2-SHA256 hash only (never plaintext).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 7, "maxLength": 64, "pattern": "^M2-MGR-[A-Z0-9_-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "role": { "type": "string", "enum": ["manager"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "passwordHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "passwordSalt": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "passwordAlgo": { "type": "string", "enum": ["PBKDF2-SHA256"] },
+        "passwordIterations": { "type": "number" },
+        "mustChangePassword": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "failedLoginAttempts": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "phone", "branch", "role", "status", "passwordHash", "passwordSalt", "passwordAlgo", "passwordIterations", "mustChangePassword", "createdBy", "failedLoginAttempts", "createdAt", "updatedAt"]
+    },
+    "ReceptionAccount": {
+      "title": "ReceptionAccount",
+      "description": "Manager/Super Admin provisioned Reception staff account with salted PBKDF2-SHA256 hash only (never plaintext).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 7, "maxLength": 64, "pattern": "^M2-REC-[A-Z0-9_-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "role": { "type": "string", "enum": ["reception"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "staffMemberId": { "type": "string", "maxLength": 128 },
+        "passwordHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "passwordSalt": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "passwordAlgo": { "type": "string", "enum": ["PBKDF2-SHA256"] },
+        "passwordIterations": { "type": "number" },
+        "mustChangePassword": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdByManagerUid": { "type": "string", "maxLength": 64 },
+        "failedLoginAttempts": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "phone", "branch", "role", "status", "passwordHash", "passwordSalt", "passwordAlgo", "passwordIterations", "mustChangePassword", "createdBy", "failedLoginAttempts", "createdAt", "updatedAt"]
+    },
+    "HotelWorkspace": {
+      "title": "HotelWorkspace",
+      "description": "Isolated tenant root document for a registered hotel database partition.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "inactive", "maintenance"] },
+        "totalRooms": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "name", "city", "status", "totalRooms", "createdAt", "updatedAt"]
+    },
+    "HotelRoom": {
+      "title": "HotelRoom",
+      "description": "Room record stored strictly inside its owning hotel's isolated subcollection.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "type": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "floor": { "type": "number" },
+        "pricePerNight": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "occupied", "reserved", "cleaning", "maintenance"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "number", "type", "category", "branch", "floor", "pricePerNight", "status", "updatedAt"]
+    },
+    "HotelServiceItem": {
+      "title": "HotelServiceItem",
+      "description": "Dining, spa, laundry, transport, or tour item stored strictly inside its owning hotel.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Food", "Beverage", "Restaurant", "Laundry", "Spa", "Transport", "Airport Pickup", "Tour", "Tour Guide", "Room Service"] },
+        "price": { "type": "number" },
+        "description": { "type": "string", "maxLength": 600 },
+        "prepTime": { "type": "string", "maxLength": 60 },
+        "image": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "branch", "title", "category", "price", "status", "updatedAt"]
+    },
+    "HotelSchedule": {
+      "title": "HotelSchedule",
+      "description": "Activity schedule owned strictly by a registered hotel.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Event", "Check-In", "Dining", "Spa", "Housekeeping", "Tour", "Maintenance", "Meeting"] },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "startTime": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "endTime": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["scheduled", "active", "completed", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "branch", "title", "category", "date", "startTime", "endTime", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "HotelRecord": {
+      "title": "HotelRecord",
+      "description": "Private operational record (booking, order, payment summary) isolated per hotel.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordType": { "type": "string", "enum": ["booking", "order", "payment", "staff_log"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "ownerId", "recordType", "title", "status", "createdAt", "updatedAt"]
+    },
+    "UasConfig": {
+      "title": "UasConfig",
+      "description": "Super Admin-controlled annual subscription pricing and protected bank transfer details per application.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "appName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "planName": { "type": "string", "enum": ["Annual Subscription"] },
+        "durationMonths": { "type": "number" },
+        "unlimitedUsers": { "type": "boolean" },
+        "annualPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN", "USD", "EUR", "GBP"] },
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accountName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accountNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["appId", "appName", "planName", "durationMonths", "unlimitedUsers", "annualPrice", "currency", "bankName", "accountName", "accountNumber", "updatedAt", "updatedBy"]
+    },
+    "UasSubscription": {
+      "title": "UasSubscription",
+      "description": "Independent annual subscription record per application and organization.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "status": { "type": "string", "enum": ["registration_period", "active", "expiring_soon", "grace_period", "restricted"] },
+        "registeredAt": { "type": "string", "format": "date-time" },
+        "registrationPeriodEndsAt": { "type": "string", "format": "date-time" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "expiryDate": { "type": "string", "format": "date-time" },
+        "gracePeriodEndsAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "orgId", "orgName", "status", "registeredAt", "registrationPeriodEndsAt", "updatedAt"]
+    },
+    "UasPaymentRequest": {
+      "title": "UasPaymentRequest",
+      "description": "Manual bank transfer payment request awaiting Super Admin verification.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "expectedAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN", "USD", "EUR", "GBP"] },
+        "transactionReference": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "paymentDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "receiptId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "submittedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "rejectionReason": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["appId", "orgId", "expectedAmount", "currency", "transactionReference", "paymentDate", "receiptId", "status", "submittedBy", "submittedAt"]
+    },
+    "UasReceipt": {
+      "title": "UasReceipt",
+      "description": "Validated receipt metadata linked to a manual payment request.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentRequestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mimeType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
+        "sizeBytes": { "type": "number" },
+        "sha256": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "orgId", "paymentRequestId", "mimeType", "sizeBytes", "sha256", "uploadedBy", "uploadedAt"]
+    },
+    "UasHistory": {
+      "title": "UasHistory",
+      "description": "Append-only subscription lifecycle and renewal history.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "orgId", "action", "actorId", "createdAt"]
+    },
+    "UasAuditLog": {
+      "title": "UasAuditLog",
+      "description": "Append-only Super Admin and subscription security audit trail.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "actorId", "action", "summary", "createdAt"]
+    },
+    "UasNotification": {
+      "title": "UasNotification",
+      "description": "Subscription lifecycle notifications scoped by app, organization, and audience.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "enum": ["m2_hotels", "m2_schools", "m2_ledgerbook"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "event": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "audience": { "type": "string", "enum": ["org_admin", "super_admin", "both"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "orgId", "event", "title", "message", "audience", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner/Admin-scoped user profile documents."
+    },
+    "/admins/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Server/admin-controlled RBAC allowlist documents."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Hotel branches catalog."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Hotel rooms inventory and live housekeeping status."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Owner/Admin-scoped guest reservations."
+    },
+    "/maintenanceTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/MaintenanceTicket" },
+      "description": "Housekeeping and maintenance tickets tied to rooms."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Sender/Recipient/Admin-scoped support messages."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational audit logs."
+    },
+    "/managerAccounts/{managerUid}": {
+      "schema": { "$ref": "#/entities/ManagerAccount" },
+      "description": "Super Admin-only Manager account credentials (hashed only) and branch assignment registry."
+    },
+    "/receptionAccounts/{receptionUid}": {
+      "schema": { "$ref": "#/entities/ReceptionAccount" },
+      "description": "Admin-protected Reception staff account credentials (hashed only) and branch assignment registry."
+    },
+    "/hotels/{hotelId}": {
+      "schema": { "$ref": "#/entities/HotelWorkspace" },
+      "description": "Per-hotel isolated database workspace root document."
+    },
+    "/hotels/{hotelId}/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/HotelRoom" },
+      "description": "Rooms uploaded and owned strictly by this hotel."
+    },
+    "/hotels/{hotelId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/HotelServiceItem" },
+      "description": "Hotel-owned dining, spa, laundry, transport, and tour items."
+    },
+    "/hotels/{hotelId}/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/HotelSchedule" },
+      "description": "Hotel-owned activity schedules."
+    },
+    "/hotels/{hotelId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/HotelRecord" },
+      "description": "Private hotel-scoped bookings, orders, and operational records."
+    },
+    "/uasConfigs/{appId}": {
+      "schema": { "$ref": "#/entities/UasConfig" },
+      "description": "Super Admin-only annual subscription pricing and bank transfer configuration."
+    },
+    "/uasSubscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/UasSubscription" },
+      "description": "Independent subscription state per app and organization (immutable activation/renewal by Super Admin only)."
+    },
+    "/uasPaymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/UasPaymentRequest" },
+      "description": "Manual bank transfer requests isolated by tenant and application."
+    },
+    "/uasReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/UasReceipt" },
+      "description": "Validated receipt metadata scoped to owning org admin and Super Admin."
+    },
+    "/uasHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/UasHistory" },
+      "description": "Append-only subscription activation and renewal history."
+    },
+    "/uasAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/UasAuditLog" },
+      "description": "Append-only Super Admin audit logs."
+    },
+    "/uasNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UasNotification" },
+      "description": "Subscription lifecycle notifications."
+    }
+  }
+}
