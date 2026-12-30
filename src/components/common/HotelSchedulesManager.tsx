@@ -15,7 +15,8 @@ import {
   X,
   Image as ImageIcon,
   Calendar,
-  ArrowRight
+  ArrowRight,
+  Pencil
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -80,6 +81,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
     updateHotelSchedule,
     deleteHotelSchedule,
     addRoomServiceItem,
+    updateRoomServiceItem,
     deleteRoomServiceItem,
     formatCurrency
   } = useApp();
@@ -97,6 +99,8 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
   const isGuest = effectiveMode === 'guest';
   const isStaffLocked = effectiveMode === 'staff';
   const isAdmin = effectiveMode === 'admin';
+  const canUploadAndManageServices =
+    !isGuest && !isAdmin && (activePortal === 'manager' || activePortal === 'reception');
 
   // Super Admin can inspect one hotel or All Branches; Staff is strictly locked to 1 hotel; Guest must choose 1 hotel
   const activeHotelName = isStaffLocked
@@ -112,6 +116,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'schedules' | 'items'>('schedules');
   const [showAddScheduleModal, setShowAddScheduleModal] = useState(false);
   const [showAddItemModal, setShowAddItemModal] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const itemFileInputRef = useRef<HTMLInputElement>(null);
 
   const [scheduleForm, setScheduleForm] = useState<{
@@ -175,18 +180,46 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
   };
 
   const handleOpenAddItem = () => {
-    setItemForm(prev => ({
-      ...prev,
-      branch: activeHotelName && activeHotelName !== 'All Branches' ? activeHotelName : (activeBranches[0]?.name || '')
-    }));
+    setEditingItemId(null);
+    setItemForm({
+      title: '',
+      category: 'Restaurant',
+      price: 25000,
+      prepTime: '25 min',
+      description: '',
+      image: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80',
+      branch: lockedHotelBranch || (activeHotelName && activeHotelName !== 'All Branches' ? activeHotelName : (activeBranches[0]?.name || ''))
+    });
+    setShowAddItemModal(true);
+  };
+
+  const handleOpenEditItem = (item: RoomServiceItem) => {
+    if (!canUploadAndManageServices || !isSameHotel(item.branch, lockedHotelBranch)) return;
+    setEditingItemId(item.id);
+    setItemForm({
+      title: item.title,
+      category: item.category,
+      price: item.price,
+      prepTime: item.prepTime || '25 min',
+      description: item.description || '',
+      image: item.image || '',
+      branch: item.branch
+    });
     setShowAddItemModal(true);
   };
 
   const handleSaveSchedule = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetBranch = isStaffLocked
-      ? lockedHotelBranch
-      : (scheduleForm.branch || activeHotelName || activeBranches[0]?.name || '');
+    if (!canUploadAndManageServices) {
+      showToast(
+        language === 'ha'
+          ? 'Manager da Reception kaɗai ne za su iya ɗora jadawali.'
+          : 'Only Manager and Reception can upload schedules for their hotel.',
+        'error'
+      );
+      return;
+    }
+    const targetBranch = lockedHotelBranch;
     if (!targetBranch || targetBranch === 'All Branches') {
       showToast(language === 'ha' ? 'Zaɓi otal da farko.' : 'Select a registered hotel first.', 'error');
       return;
@@ -214,28 +247,59 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
 
   const handleSaveItem = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetBranch = isStaffLocked
-      ? lockedHotelBranch
-      : (itemForm.branch || activeHotelName || activeBranches[0]?.name || '');
+    if (!canUploadAndManageServices) {
+      showToast(
+        language === 'ha'
+          ? 'Manager da Reception kaɗai ne za su iya ɗora ko gyara ayyukan otal.'
+          : 'Only Manager and Reception can upload or edit services for their hotel.',
+        'error'
+      );
+      return;
+    }
+    const targetBranch = lockedHotelBranch;
     if (!targetBranch || targetBranch === 'All Branches') {
       showToast(language === 'ha' ? 'Zaɓi otal da farko.' : 'Select a registered hotel first.', 'error');
       return;
     }
-    addRoomServiceItem({
-      branch: targetBranch,
-      title: itemForm.title.trim(),
-      category: itemForm.category,
-      price: Math.max(0, Number(itemForm.price) || 0),
-      prepTime: itemForm.prepTime.trim() || '25 min',
-      description: itemForm.description.trim() || `Exclusive service offered by ${targetBranch}.`,
-      image: itemForm.image.trim() || 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80'
-    });
-    showToast(
-      language === 'ha'
-        ? `An ɗora kaya a database na ${targetBranch}`
-        : `Item uploaded to ${targetBranch} database`,
-      'success'
-    );
+    const safePrice = Math.max(0, Number(itemForm.price) || 0);
+    const cleanTitle = itemForm.title.trim();
+    const cleanImage =
+      itemForm.image.trim() ||
+      'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80';
+
+    if (editingItemId) {
+      updateRoomServiceItem(editingItemId, {
+        title: cleanTitle,
+        category: itemForm.category,
+        price: safePrice,
+        prepTime: itemForm.prepTime.trim() || '25 min',
+        description: itemForm.description.trim() || `Exclusive service offered by ${targetBranch}.`,
+        image: cleanImage
+      });
+      showToast(
+        language === 'ha'
+          ? `An sabunta "${cleanTitle}" da farashi a ${targetBranch}`
+          : `Updated "${cleanTitle}" and price in ${targetBranch}`,
+        'success'
+      );
+    } else {
+      addRoomServiceItem({
+        branch: targetBranch,
+        title: cleanTitle,
+        category: itemForm.category,
+        price: safePrice,
+        prepTime: itemForm.prepTime.trim() || '25 min',
+        description: itemForm.description.trim() || `Exclusive service offered by ${targetBranch}.`,
+        image: cleanImage
+      });
+      showToast(
+        language === 'ha'
+          ? `An ɗora kaya a database na ${targetBranch}`
+          : `Item uploaded to ${targetBranch} database`,
+        'success'
+      );
+    }
+    setEditingItemId(null);
     setItemForm(prev => ({ ...prev, title: '', description: '', price: 25000 }));
     setShowAddItemModal(false);
   };
@@ -359,7 +423,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
               ))}
             </select>
           )}
-          {!isGuest && (
+          {canUploadAndManageServices && (
             <>
               <button
                 type="button"
@@ -421,6 +485,8 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
             <p className="text-xs text-[#8a8a8a]">
               {isGuest
                 ? (language === 'ha' ? 'Zaka iya canza zuwa wani otal don duba nasu jadawalin.' : 'Try switching to another registered hotel to view its schedules.')
+                : isAdmin
+                ? (language === 'ha' ? 'Manager da Reception kaɗai ne za su iya ɗora jadawali zuwa database ɗin otal ɗin su.' : 'Read-only view. Only each hotel’s Manager and Reception can upload schedules.')
                 : (language === 'ha' ? 'Danna "Ƙara Jadawali" don fara loda jadawalin otal ɗinku.' : 'Click "Add Schedule" to upload your hotel’s upcoming activities.')}
             </p>
           </div>
@@ -468,7 +534,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                   </div>
                 </div>
 
-                {!isGuest && (
+                {canUploadAndManageServices && (
                   <div className="pt-2 border-t border-[#ede8e0] dark:border-[#2e3b31] flex items-center justify-between gap-2">
                     <select
                       aria-label={`Update status for ${sc.title}`}
@@ -508,6 +574,8 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
             <p className="text-xs text-[#8a8a8a]">
               {isGuest
                 ? (language === 'ha' ? 'Canza otal don ganin kayan wasu otal masu rajista.' : 'Switch hotels to browse items from other registered hotels.')
+                : isAdmin
+                ? (language === 'ha' ? 'Manager da Reception kaɗai ne za su iya ɗora sabbin ayyuka da hotuna ga server ɗin otal ɗin su.' : 'Read-only view. Only each hotel’s Manager and Reception can upload new services and photos.')
                 : (language === 'ha' ? 'Danna "Ɗora Kaya" don saka abinci, spa, wanki, da sauran kayan otal ɗinku.' : 'Click "Upload Item" to add dining, spa, laundry, or transport offerings.')}
             </p>
           </div>
@@ -543,8 +611,15 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                     </div>
                   </div>
                 </div>
-                {!isGuest && (
-                  <div className="px-4 pb-4 flex justify-end">
+                {canUploadAndManageServices && (
+                  <div className="px-4 pb-4 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditItem(item)}
+                      className="px-3 py-1.5 rounded-xl bg-[#2c5530]/12 hover:bg-[#2c5530]/20 text-[#2c5530] dark:text-[#b7e3bd] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> {language === 'ha' ? 'Gyara Suna/Farashi' : 'Edit'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => deleteRoomServiceItem(item.id)}
@@ -561,7 +636,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
       )}
 
       {/* ADD SCHEDULE MODAL */}
-      {showAddScheduleModal && (
+      {showAddScheduleModal && canUploadAndManageServices && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
           onClick={e => {
@@ -578,7 +653,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                   {language === 'ha' ? 'Ƙara Jadawalin Ayyuka' : 'Add Hotel Activity Schedule'}
                 </h3>
                 <p className="text-[11px] text-[#6f746f] dark:text-[#a8b3aa]">
-                  Target DB: {isStaffLocked ? lockedHotelBranch : (scheduleForm.branch || activeBranches[0]?.name)}
+                  Target DB: {lockedHotelBranch}
                 </p>
               </div>
               <button
@@ -589,21 +664,6 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {isAdmin && (
-              <div>
-                <label className="block text-xs font-bold mb-1">Registered Hotel</label>
-                <select
-                  value={scheduleForm.branch}
-                  onChange={e => setScheduleForm(prev => ({ ...prev, branch: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f5f0] dark:bg-[#131a15] border border-[#e2ddd4] dark:border-[#354337] text-xs font-bold"
-                >
-                  {branches.map(b => (
-                    <option key={b.id} value={b.name}>{b.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <div>
               <label className="block text-xs font-bold mb-1">Activity Title *</label>
@@ -707,12 +767,15 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
         </div>
       )}
 
-      {/* UPLOAD HOTEL ITEM MODAL */}
-      {showAddItemModal && (
+      {/* UPLOAD / EDIT HOTEL ITEM MODAL */}
+      {showAddItemModal && canUploadAndManageServices && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
           onClick={e => {
-            if (e.target === e.currentTarget) setShowAddItemModal(false);
+            if (e.target === e.currentTarget) {
+              setEditingItemId(null);
+              setShowAddItemModal(false);
+            }
           }}
         >
           <form
@@ -722,35 +785,25 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
             <div className="flex items-center justify-between border-b border-[#ede8e0] dark:border-[#2e3b31] pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-[#1f2922] dark:text-white">
-                  {language === 'ha' ? 'Ɗora Kayan Otal ko Aiki' : 'Upload Hotel Item or Service'}
+                  {editingItemId
+                    ? (language === 'ha' ? 'Gyara Sunan Aiki & Farashi' : 'Rename Service & Set Price')
+                    : (language === 'ha' ? 'Ɗora Kayan Otal ko Aiki' : 'Upload Hotel Item or Service')}
                 </h3>
                 <p className="text-[11px] text-[#6f746f] dark:text-[#a8b3aa]">
-                  Target DB: {isStaffLocked ? lockedHotelBranch : (itemForm.branch || activeBranches[0]?.name)}
+                  Target DB: {lockedHotelBranch}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddItemModal(false)}
+                onClick={() => {
+                  setEditingItemId(null);
+                  setShowAddItemModal(false);
+                }}
                 className="p-1.5 rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {isAdmin && (
-              <div>
-                <label className="block text-xs font-bold mb-1">Registered Hotel</label>
-                <select
-                  value={itemForm.branch}
-                  onChange={e => setItemForm(prev => ({ ...prev, branch: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f5f0] dark:bg-[#131a15] border border-[#e2ddd4] dark:border-[#354337] text-xs font-bold"
-                >
-                  {branches.map(b => (
-                    <option key={b.id} value={b.name}>{b.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <div>
               <label className="block text-xs font-bold mb-1">Item / Service Name *</label>
@@ -782,6 +835,7 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                 <input
                   type="number"
                   min={0}
+                  step="any"
                   required
                   value={itemForm.price}
                   onChange={e => setItemForm(prev => ({ ...prev, price: Number(e.target.value) }))}
@@ -844,12 +898,19 @@ export const HotelSchedulesManager: React.FC<HotelSchedulesManagerProps> = ({
                 type="submit"
                 className="flex-1 py-3 rounded-2xl bg-[#c97c5d] hover:bg-[#b56b4d] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Upload className="w-4 h-4" />
-                <span>{language === 'ha' ? 'Ɗora zuwa Database na Otal' : 'Upload to Hotel DB'}</span>
+                {editingItemId ? <CheckCircle2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                <span>
+                  {editingItemId
+                    ? (language === 'ha' ? 'Ajiye Canje-canje' : 'Save Changes')
+                    : (language === 'ha' ? 'Ɗora zuwa Database na Otal' : 'Upload to Hotel DB')}
+                </span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowAddItemModal(false)}
+                onClick={() => {
+                  setEditingItemId(null);
+                  setShowAddItemModal(false);
+                }}
                 className="px-5 py-3 rounded-2xl bg-[#ede8e0] dark:bg-[#283229] text-xs font-bold cursor-pointer"
               >
                 Cancel

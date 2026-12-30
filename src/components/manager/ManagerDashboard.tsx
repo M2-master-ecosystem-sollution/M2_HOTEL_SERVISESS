@@ -40,6 +40,7 @@ import { MANAGER_PERMISSION_SUMMARY, validatePasswordStrength } from '../../serv
 import { useUas } from '../../context/UasContext';
 import { computeHotelMetrics, filterByHotelScope } from '../../utils/hotelMetrics';
 import { LanguagePreferenceCard } from '../common/LanguagePreferenceCard';
+import { HotelRenameAndDetailsCard } from '../common/HotelRenameAndDetailsCard';
 
 const RoomGalleryView = lazy(() =>
   import('../gallery/RoomGalleryView').then((m) => ({ default: m.RoomGalleryView }))
@@ -1893,6 +1894,9 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ activeTab, s
                 </div>
               ))}
             </div>
+          </div>
+          <div className="lg:col-span-2">
+            <HotelRenameAndDetailsCard />
           </div>
           <div className="lg:col-span-2">
             <LanguagePreferenceCard />

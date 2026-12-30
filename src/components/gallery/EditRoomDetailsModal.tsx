@@ -133,8 +133,8 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
       showToast('Room title and room number are required.', 'error');
       return;
     }
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      showToast('Enter a valid nightly price in NGN.', 'error');
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      showToast('Enter a valid nightly price in NGN (0 or higher).', 'error');
       return;
     }
     const parsedWeekend = Number(weekendPrice);
@@ -152,11 +152,11 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
       category,
       pricePerNight: Math.round(parsedPrice),
       weekendPrice:
-        Number.isFinite(parsedWeekend) && parsedWeekend > 0
+        weekendPrice.trim() !== '' && Number.isFinite(parsedWeekend) && parsedWeekend >= 0
           ? Math.round(parsedWeekend)
           : Math.round(parsedPrice * 1.15),
       holidayPrice:
-        Number.isFinite(parsedHoliday) && parsedHoliday > 0
+        holidayPrice.trim() !== '' && Number.isFinite(parsedHoliday) && parsedHoliday >= 0
           ? Math.round(parsedHoliday)
           : Math.round(parsedPrice * 1.3),
       capacity: parsedCap,
@@ -188,10 +188,10 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-base truncate">
-                Edit Room #{room.number} • Price, Details & Photos
+                Rename Room #{room.number} • Price & Photos
               </h3>
               <p className="text-[11px] text-[#b7e3bd] truncate">
-                {room.branch} — changes sync immediately to Reception & Guests
+                {room.branch} — changes sync immediately to Manager, Reception & Guests
               </p>
             </div>
           </div>
@@ -210,7 +210,7 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2 space-y-1">
               <label className="text-[11px] font-bold text-[#5a6a5d] dark:text-[#cad8ce] uppercase">
-                Room Title
+                Room Name / Title
               </label>
               <input
                 type="text"
@@ -290,8 +290,8 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
                 </label>
                 <input
                   type="number"
-                  min={1000}
-                  step={500}
+                  min={0}
+                  step="any"
                   value={pricePerNight}
                   onChange={(e) => setPricePerNight(e.target.value)}
                   required
@@ -304,8 +304,8 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
                 </label>
                 <input
                   type="number"
-                  min={1000}
-                  step={500}
+                  min={0}
+                  step="any"
                   value={weekendPrice}
                   onChange={(e) => setWeekendPrice(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1a221c] border border-[#e2ddd4] dark:border-[#354337] text-sm font-bold text-[#2c332d] dark:text-white focus:outline-none"
@@ -317,8 +317,8 @@ export const EditRoomDetailsModal: React.FC<EditRoomDetailsModalProps> = ({
                 </label>
                 <input
                   type="number"
-                  min={1000}
-                  step={500}
+                  min={0}
+                  step="any"
                   value={holidayPrice}
                   onChange={(e) => setHolidayPrice(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1a221c] border border-[#e2ddd4] dark:border-[#354337] text-sm font-bold text-[#2c332d] dark:text-white focus:outline-none"

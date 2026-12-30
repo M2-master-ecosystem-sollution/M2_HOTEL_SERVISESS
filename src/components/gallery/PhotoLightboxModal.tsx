@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { Room } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
+import { isSameHotel } from '../../utils/hotelIsolation';
 
 interface PhotoLightboxModalProps {
   room: Room | null;
@@ -23,7 +25,8 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
   onOpen360Tour, 
   onBookRoom 
 }) => {
-  const { currentRole, deleteRoomImage, updateRoomMediaAndPricing } = useApp();
+  const { currentRole, activePortal, lockedHotelBranch, formatCurrency, deleteRoomImage, updateRoomMediaAndPricing } = useApp();
+  const { showToast } = useToast();
   const [photoIndex, setPhotoIndex] = useState<number>(initialPhotoIdx);
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [isEditingDetails, setIsEditingDetails] = useState<boolean>(false);
@@ -73,7 +76,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
 
   const handleDeleteCurrentPhoto = () => {
     if (imagesList.length <= 1) {
-      alert('A room must keep at least one image.');
+      showToast('A room must keep at least one image.', 'error');
       return;
     }
     deleteRoomImage(room.id, currentPhoto);
@@ -84,16 +87,20 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
     updateRoomMediaAndPricing({
       roomId: room.id,
       category: room.category,
-      pricePerNight: Number(editPrice),
-      weekendPrice: Number(editWeekendPrice),
-      holidayPrice: Number(editHolidayPrice),
+      pricePerNight: Math.max(0, Number(editPrice) || 0),
+      weekendPrice: Math.max(0, Number(editWeekendPrice) || 0),
+      holidayPrice: Math.max(0, Number(editHolidayPrice) || 0),
       images: room.images,
-      description: editDesc
+      description: editDesc,
+      branch: room.branch
     });
     setIsEditingDetails(false);
+    showToast('Room pricing and details saved live.', 'success');
   };
 
-  const isStaffOrAdmin = currentRole === 'reception' || currentRole === 'admin';
+  const isStaffOrAdmin =
+    (activePortal === 'manager' || activePortal === 'reception' || currentRole === 'manager' || currentRole === 'reception') &&
+    isSameHotel(room.branch, lockedHotelBranch);
 
   return (
     <AnimatePresence>
@@ -255,18 +262,18 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                 <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-900/40 via-indigo-900/30 to-black border border-purple-500/30 space-y-2">
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-purple-200">Price per Night:</span>
-                    <span className="text-2xl font-black text-white">${room.pricePerNight}</span>
+                    <span className="text-2xl font-black text-white">{formatCurrency(room.pricePerNight)}</span>
                   </div>
-                  {room.weekendPrice && (
+                  {room.weekendPrice !== undefined && (
                     <div className="flex justify-between text-xs text-white/70">
                       <span>Weekend Price:</span>
-                      <span className="font-semibold text-amber-300">${room.weekendPrice}</span>
+                      <span className="font-semibold text-amber-300">{formatCurrency(room.weekendPrice)}</span>
                     </div>
                   )}
-                  {room.holidayPrice && (
+                  {room.holidayPrice !== undefined && (
                     <div className="flex justify-between text-xs text-white/70">
                       <span>Holiday Price:</span>
-                      <span className="font-semibold text-pink-300">${room.holidayPrice}</span>
+                      <span className="font-semibold text-pink-300">{formatCurrency(room.holidayPrice)}</span>
                     </div>
                   )}
                 </div>

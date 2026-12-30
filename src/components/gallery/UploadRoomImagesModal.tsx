@@ -26,8 +26,7 @@ export const UploadRoomImagesModal: React.FC<UploadRoomImagesModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdmin = activePortal === 'super_admin' || currentRole === 'admin';
-  const isReceptionImageOnly =
-    !isAdmin && (activePortal === 'reception' || currentRole === 'reception');
+  const isReceptionImageOnly = false;
   const defaultBranch =
     targetBranch ||
     lockedHotelBranch ||

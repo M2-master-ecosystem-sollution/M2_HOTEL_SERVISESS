@@ -73,13 +73,13 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
   const isManager = !isAdmin && (activePortal === 'manager' || currentRole === 'manager');
   const isReception = !isAdmin && !isManager && (activePortal === 'reception' || currentRole === 'reception');
 
-  // Strict Upload Permissions:
-  // - Super Admin: CANNOT upload images or manage gallery media
-  // - Manager: CAN upload images, view upload history, and manage categories
-  // - Reception / Staff: CAN upload room images ONLY
+  // Strict Upload & Edit Permissions:
+  // - Super Admin: CANNOT upload images, services, or edit hotel pricing/names
+  // - Manager & Reception: EXCLUSIVELY can upload images, rename rooms, and set any price for their own hotel
   const canUploadImages = isManager || isReception;
-  const canManageCategories = isManager;
-  const canViewUploadHistory = isManager;
+  const canEditRooms = isManager || isReception;
+  const canManageCategories = isManager || isReception;
+  const canViewUploadHistory = isManager || isReception;
   const canOperateCheckInOut = isManager || isReception;
 
   const effectiveBranch = isAdmin
@@ -214,8 +214,8 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
               : isAdmin
               ? 'Read-only gallery preview across hotels. Image uploads are handled exclusively by Hotel Managers and Reception staff.'
               : isReception
-              ? 'Upload room photos for your assigned hotel only. Pricing and category settings are managed by your Hotel Manager.'
-              : 'High-resolution galleries with real-time live check-in indicators. Uploads save strictly to your hotel database.'}
+              ? 'Rename rooms, set any price you want, and upload photos strictly to your assigned hotel database.'
+              : 'Rename rooms, set custom pricing, and upload photos. All changes save strictly to your hotel database.'}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-bold text-[#cad8ce]">
             <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
@@ -678,13 +678,13 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
                         </button>
                       )}
 
-                      {isManager && (
+                      {canEditRooms && (
                         <button
                           onClick={() => setEditingRoom(room)}
                           className="col-span-2 py-2 px-3 rounded-xl bg-[#0f766e] hover:bg-[#115e59] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                          <span>Edit Price, Details & Photos</span>
+                          <span>Rename, Edit Price & Photos</span>
                         </button>
                       )}
                     </div>
@@ -871,13 +871,13 @@ export const RoomGalleryView: React.FC<RoomGalleryViewProps> = ({
         />
       )}
 
-      {/* Edit Room Price, Details & Photos Modal (Manager only — syncs live to Reception & Guests) */}
-      {editingRoom && isManager && (
+      {/* Edit Room Name, Price, Details & Photos Modal (Manager & Reception of owning hotel ONLY) */}
+      {editingRoom && canEditRooms && (
         <EditRoomDetailsModal
           room={editingRoom}
           onClose={() => setEditingRoom(null)}
           onSaved={(updated) => {
-            setPaymentSuccessToast(`Room #${updated.number} updated (₦${updated.pricePerNight.toLocaleString()}/night). Reception & Guests see this live.`);
+            setPaymentSuccessToast(`Room #${updated.number} (${updated.type}) updated to ₦${updated.pricePerNight.toLocaleString()}/night. Synced live.`);
             setTimeout(() => setPaymentSuccessToast(null), 5000);
           }}
         />

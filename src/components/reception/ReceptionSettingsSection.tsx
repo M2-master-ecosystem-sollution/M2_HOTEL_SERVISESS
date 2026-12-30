@@ -6,6 +6,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { LanguagePreferenceCard } from '../common/LanguagePreferenceCard';
+import { HotelRenameAndDetailsCard } from '../common/HotelRenameAndDetailsCard';
 
 const NIGERIAN_BANKS = [
   'Access Bank',
@@ -257,6 +258,9 @@ export const ReceptionSettingsSection: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* Hotel Name & Identity (Manager & Reception can rename their own hotel) */}
+      <HotelRenameAndDetailsCard />
 
       {/* Language Preference inside Staff Profile */}
       <LanguagePreferenceCard />

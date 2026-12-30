@@ -52,7 +52,7 @@ import {
   seedTwentyRoomsPerHotel
 } from '../data/hotelRoomsSeed';
 import { INITIAL_LIVE_MODULES, bumpSemver, formatModuleTimestamp, resolveModuleIdForTab } from '../data/liveModules';
-import { getHotelId, persistHotelPartition, removeHotelPartition, resolveScopedHotelBranch } from '../utils/hotelIsolation';
+import { getHotelId, isSameHotel, persistHotelPartition, removeHotelPartition, resolveScopedHotelBranch } from '../utils/hotelIsolation';
 import {
   generateManagerUid,
   isManagerUidFormat,
@@ -875,6 +875,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     branches
   });
 
+  const isHotelOperator = (): boolean =>
+    activePortal === 'manager' ||
+    activePortal === 'reception' ||
+    currentRole === 'manager' ||
+    currentRole === 'reception';
+
   const enforceWriteBranch = (requestedBranch?: string): string => {
     if (activePortal === 'manager' || activePortal === 'reception') {
       return lockedHotelBranch || branches[0]?.name || 'M2 Grand Victoria (Lagos Island)';
@@ -1367,27 +1373,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateRoomPriceAndCategory = (roomId: string, price: number, category: string, branch?: string) => {
+    if (!isHotelOperator()) return;
+    const safePrice = Math.max(0, Number.isFinite(Number(price)) ? Number(price) : 0);
     setRooms(prev => prev.map(r => {
-      if (r.id === roomId) {
+      if (r.id === roomId && isSameHotel(r.branch, lockedHotelBranch)) {
         return {
           ...r,
-          pricePerNight: price,
+          pricePerNight: safePrice,
           category,
-          branch: branch || r.branch,
+          branch: lockedHotelBranch || branch || r.branch,
           lastUpdated: new Date().toISOString().replace('T', ' ').substring(0, 16)
         };
       }
       return r;
     }));
-    addAuditLog('ROOM_PRICE_CATEGORY_UPDATED', `Updated Room ${roomId}: ₦${price.toLocaleString()} (${category})`);
+    addAuditLog('ROOM_PRICE_CATEGORY_UPDATED', `Updated Room ${roomId}: ₦${safePrice.toLocaleString()} (${category})`, lockedHotelBranch);
   };
 
   const updateRoomDetails = (roomId: string, updates: Partial<Omit<Room, 'id' | 'branch'>>) => {
+    if (!isHotelOperator()) return;
     const timestampStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    const actorLabel = activePortal === 'reception' || currentRole === 'reception' ? 'Reception' : 'Manager';
     let updatedRoomSnapshot: Room | null = null;
     setRooms(prev =>
       prev.map(r => {
-        if (r.id === roomId) {
+        if (r.id === roomId && isSameHotel(r.branch, lockedHotelBranch)) {
           const nextImages = updates.images && updates.images.length > 0 ? updates.images : r.images;
           const nextCover =
             updates.coverImage !== undefined
@@ -1411,14 +1421,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const snap = updatedRoomSnapshot as Room;
       addAuditLog(
         'ROOM_DETAILS_UPDATED',
-        `Updated Room ${snap.number} (${snap.type}) — ₦${snap.pricePerNight.toLocaleString()}/night`,
+        `${actorLabel} updated Room ${snap.number} (${snap.type}) — ₦${snap.pricePerNight.toLocaleString()}/night`,
         snap.branch
       );
       setNotifications(prev => [
         {
           id: getUniqueId('notif'),
           title: 'Room Gallery Updated',
-          message: `Manager updated Room #${snap.number} (${snap.type}) to ₦${snap.pricePerNight.toLocaleString()}/night.`,
+          message: `${actorLabel} updated Room #${snap.number} (${snap.type}) to ₦${snap.pricePerNight.toLocaleString()}/night.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           read: false,
           type: 'system',
@@ -1431,6 +1441,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addRoom = (roomData: Omit<Room, 'id'>) => {
+    if (!isHotelOperator()) return;
     const targetBranch = enforceWriteBranch(roomData.branch);
     const newRoom: Room = {
       ...roomData,
@@ -1445,8 +1456,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteRoom = (id: string) => {
-    setRooms(prev => prev.filter(r => r.id !== id));
-    addAuditLog('ROOM_DELETED', `Deleted room ${id}`);
+    if (!isHotelOperator()) return;
+    setRooms(prev => prev.filter(r => {
+      if (r.id !== id) return true;
+      if (!isSameHotel(r.branch, lockedHotelBranch)) return true;
+      return false;
+    }));
+    addAuditLog('ROOM_DELETED', `Deleted room ${id}`, lockedHotelBranch);
   };
 
   const addBooking = (bookingData: Omit<Booking, 'id' | 'createdAt' | 'qrCode'>) => {
@@ -2053,6 +2069,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateBranch = (branchId: string, data: Partial<Omit<HotelBranch, 'id'>>) => {
     const existing = branches.find(b => b.id === branchId);
     if (!existing) return;
+    // Manager & Reception may only rename/update their own assigned hotel
+    if (isHotelOperator() && !isSameHotel(existing.name, lockedHotelBranch)) {
+      return;
+    }
     const nextName = data.name?.trim() || existing.name;
     const renamed = nextName !== existing.name;
     const updated: HotelBranch = {
@@ -2062,13 +2082,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setBranches(prev => prev.map(b => (b.id === branchId ? updated : b)));
     if (renamed) {
-      setManagerAccounts(prev => prev.map(m => (m.branch === existing.name ? { ...m, branch: nextName } : m)));
-      setReceptionAccounts(prev => prev.map(r => (r.branch === existing.name ? { ...r, branch: nextName } : r)));
-      setStaff(prev => prev.map(s => (s.branch === existing.name ? { ...s, branch: nextName } : s)));
-      setRooms(prev => prev.map(r => (r.branch === existing.name ? { ...r, branch: nextName } : r)));
-      setBookings(prev => prev.map(bk => (bk.branch === existing.name ? { ...bk, branch: nextName } : bk)));
-      setSchedules(prev => prev.map(sc => (sc.branch === existing.name ? { ...sc, branch: nextName } : sc)));
-      setRoomServices(prev => prev.map(sv => (sv.branch === existing.name ? { ...sv, branch: nextName } : sv)));
+      const matchOld = (val?: string) => isSameHotel(val, existing.name);
+      setManagerAccounts(prev => prev.map(m => (matchOld(m.branch) ? { ...m, branch: nextName } : m)));
+      setReceptionAccounts(prev => prev.map(r => (matchOld(r.branch) ? { ...r, branch: nextName } : r)));
+      setStaff(prev => prev.map(s => (matchOld(s.branch) ? { ...s, branch: nextName } : s)));
+      setRooms(prev => prev.map(r => (matchOld(r.branch) ? { ...r, branch: nextName } : r)));
+      setBookings(prev => prev.map(bk => (matchOld(bk.branch) ? { ...bk, branch: nextName } : bk)));
+      setPayments(prev => prev.map(p => (matchOld(p.branch) ? { ...p, branch: nextName } : p)));
+      setInvoices(prev => prev.map(inv => (matchOld(inv.branch) ? { ...inv, branch: nextName } : inv)));
+      setOrders(prev => prev.map(o => (matchOld(o.branch) ? { ...o, branch: nextName } : o)));
+      setSchedules(prev => prev.map(sc => (matchOld(sc.branch) ? { ...sc, branch: nextName } : sc)));
+      setRoomServices(prev => prev.map(sv => (matchOld(sv.branch) ? { ...sv, branch: nextName } : sv)));
+      setStaffAttendance(prev => prev.map(a => (matchOld(a.branch) ? { ...a, branch: nextName } : a)));
+      setStaffRosters(prev => prev.map(r => (matchOld(r.branch) ? { ...r, branch: nextName } : r)));
+      setLoginCodes(prev => prev.map(c => (matchOld(c.branch) ? { ...c, branch: nextName } : c)));
+      setChatMessages(prev => prev.map(m => (matchOld(m.branch) ? { ...m, branch: nextName } : m)));
+      setNotifications(prev => prev.map(n => (matchOld(n.branch) ? { ...n, branch: nextName } : n)));
+      setAuthenticatedManager(prev => (prev && matchOld(prev.branch) ? { ...prev, branch: nextName } : prev));
+      setAuthenticatedReception(prev => (prev && matchOld(prev.branch) ? { ...prev, branch: nextName } : prev));
+      setCurrentUser(prev => (matchOld(prev.branch) ? { ...prev, branch: nextName } : prev));
+      if (matchOld(selectedBranch)) {
+        setSelectedBranch(nextName);
+      }
     }
     syncHotelWorkspaceToCloud(updated).catch(() => {});
     addAuditLog(
@@ -4317,6 +4352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     description?: string;
     branch?: string;
   }) => {
+    if (!isHotelOperator()) return;
     const timestampStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
     const targetBranch = enforceWriteBranch(params.branch);
 
@@ -4389,8 +4425,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteRoomImage = (roomId: string, imageUrl: string) => {
+    if (!isHotelOperator()) return;
     setRooms(prev => prev.map(r => {
-      if (r.id === roomId) {
+      if (r.id === roomId && isSameHotel(r.branch, lockedHotelBranch)) {
         const filteredImages = r.images.filter(img => img !== imageUrl);
         return {
           ...r,
@@ -4444,8 +4481,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
   };
 
-  // Per-Hotel Items & Services CRUD (Strictly Scoped to Owning Hotel)
+  // Per-Hotel Items & Services CRUD (EXCLUSIVELY Manager & Reception of the Owning Hotel)
   const addRoomServiceItem = (data: Omit<RoomServiceItem, 'id' | 'hotelId' | 'rating'>): RoomServiceItem => {
+    if (!isHotelOperator()) {
+      throw new Error('Only Hotel Manager and Reception staff can upload new services to their hotel database.');
+    }
     const targetBranch = enforceWriteBranch(data.branch);
     const hotelId = getHotelId(targetBranch, branches);
     const newItem: RoomServiceItem = {
@@ -4462,27 +4502,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateRoomServiceItem = (id: string, updates: Partial<RoomServiceItem>) => {
+    if (!isHotelOperator()) return;
     setRoomServices(prev => prev.map(item => {
       if (item.id !== id) return item;
-      if ((activePortal === 'manager' || activePortal === 'reception') && item.branch !== lockedHotelBranch) {
+      if (!isSameHotel(item.branch, lockedHotelBranch)) {
         return item;
       }
-      const nextBranch = enforceWriteBranch(updates.branch || item.branch);
+      const nextBranch = enforceWriteBranch(item.branch);
       const nextItem: RoomServiceItem = {
         ...item,
         ...updates,
+        price:
+          updates.price !== undefined
+            ? Math.max(0, Number.isFinite(Number(updates.price)) ? Number(updates.price) : item.price)
+            : item.price,
         branch: nextBranch,
         hotelId: getHotelId(nextBranch, branches)
       };
+      addAuditLog('HOTEL_ITEM_UPDATED', `Updated service "${nextItem.title}" — ₦${nextItem.price.toLocaleString()}`, nextBranch);
       syncHotelServiceToCloud(nextBranch, nextItem, branches).catch(() => {});
       return nextItem;
     }));
   };
 
   const deleteRoomServiceItem = (id: string) => {
+    if (!isHotelOperator()) return;
     setRoomServices(prev => prev.filter(item => {
       if (item.id !== id) return true;
-      if ((activePortal === 'manager' || activePortal === 'reception') && item.branch !== lockedHotelBranch) {
+      if (!isSameHotel(item.branch, lockedHotelBranch)) {
         return true;
       }
       return false;
@@ -4490,10 +4537,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('HOTEL_ITEM_DELETED', `Deleted hotel item ${id}`, lockedHotelBranch);
   };
 
-  // Per-Hotel Activity Schedules CRUD (Strictly Scoped to Owning Hotel)
+  // Per-Hotel Activity Schedules CRUD (Strictly Scoped to Owning Hotel & Manager/Reception Only)
   const addHotelSchedule = (
     data: Omit<HotelActivitySchedule, 'id' | 'hotelId' | 'createdBy' | 'createdAt'>
   ): HotelActivitySchedule => {
+    if (!isHotelOperator()) {
+      throw new Error('Only Manager and Reception can upload schedules for their hotel.');
+    }
     const targetBranch = enforceWriteBranch(data.branch);
     const hotelId = getHotelId(targetBranch, branches);
     const newSchedule: HotelActivitySchedule = {
@@ -4514,9 +4564,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     id: string,
     updates: Partial<Pick<HotelActivitySchedule, 'title' | 'category' | 'date' | 'startTime' | 'endTime' | 'location' | 'description' | 'status'>>
   ) => {
+    if (!isHotelOperator()) return;
     setSchedules(prev => prev.map(sc => {
       if (sc.id !== id) return sc;
-      if ((activePortal === 'manager' || activePortal === 'reception') && sc.branch !== lockedHotelBranch) {
+      if (!isSameHotel(sc.branch, lockedHotelBranch)) {
         return sc;
       }
       const next = { ...sc, ...updates };
@@ -4526,9 +4577,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteHotelSchedule = (id: string) => {
+    if (!isHotelOperator()) return;
     setSchedules(prev => prev.filter(sc => {
       if (sc.id !== id) return true;
-      if ((activePortal === 'manager' || activePortal === 'reception') && sc.branch !== lockedHotelBranch) {
+      if (!isSameHotel(sc.branch, lockedHotelBranch)) {
         return true;
       }
       return false;
