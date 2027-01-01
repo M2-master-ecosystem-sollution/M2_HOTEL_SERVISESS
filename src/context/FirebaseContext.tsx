@@ -48,15 +48,15 @@ interface FirebaseContextValue {
   createCloudAuditLog: (action: string, details: string, branch?: string) => Promise<void>;
   syncManagerAccountToCloud: (account: ManagerAccount, isNew?: boolean) => Promise<boolean>;
   syncReceptionAccountToCloud: (account: ReceptionAccount, isNew?: boolean) => Promise<boolean>;
-  syncHotelWorkspaceToCloud: (branch: HotelBranch) => Promise<boolean>;
+  syncHotelWorkspaceToCloud: (branch: HotelBranch, baseUpdatedAt?: number) => Promise<boolean>;
   deleteHotelFromCloud: (params: {
     branch: HotelBranch;
     managerUids?: string[];
     receptionUids?: string[];
   }) => Promise<boolean>;
-  syncHotelRoomToCloud: (branchName: string, room: Room, branches?: HotelBranch[]) => Promise<boolean>;
-  syncHotelServiceToCloud: (branchName: string, item: RoomServiceItem, branches?: HotelBranch[]) => Promise<boolean>;
-  syncHotelScheduleToCloud: (branchName: string, schedule: HotelActivitySchedule, branches?: HotelBranch[]) => Promise<boolean>;
+  syncHotelRoomToCloud: (branchName: string, room: Room, branches?: HotelBranch[], baseUpdatedAt?: number) => Promise<boolean>;
+  syncHotelServiceToCloud: (branchName: string, item: RoomServiceItem, branches?: HotelBranch[], baseUpdatedAt?: number) => Promise<boolean>;
+  syncHotelScheduleToCloud: (branchName: string, schedule: HotelActivitySchedule, branches?: HotelBranch[], baseUpdatedAt?: number) => Promise<boolean>;
   syncHotelRecordToCloud: (params: {
     branchName: string;
     recordId: string;
@@ -76,6 +76,56 @@ const sanitizeId = (raw: string): string =>
 
 const clampStr = (val: string | undefined, max: number, fallback = ''): string =>
   (val ?? fallback).toString().trim().slice(0, max);
+
+const CLOCK_SKEW_TOLERANCE_MS = 2000;
+
+function toServerMillis(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'object' && val !== null && 'toMillis' in val && typeof (val as { toMillis: unknown }).toMillis === 'function') {
+    try {
+      return (val as { toMillis: () => number }).toMillis();
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'resource-exhausted' ||
+    code === 'aborted' ||
+    msg.includes('client is offline') ||
+    msg.includes('network') ||
+    msg.includes('unavailable') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('timeout')
+  );
+}
+
+function isAuthError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  return (
+    code === 'permission-denied' ||
+    code === 'unauthenticated' ||
+    msg.includes('permission-denied') ||
+    msg.includes('insufficient permissions') ||
+    msg.includes('unauthenticated')
+  );
+}
 
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
@@ -499,7 +549,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const syncHotelWorkspaceToCloud = useCallback(
-    async (branch: HotelBranch): Promise<boolean> => {
+    async (branch: HotelBranch, baseUpdatedAt?: number): Promise<boolean> => {
       if (!firebaseUser?.emailVerified || !isCloudAdmin) return false;
       const hotelId = sanitizeId(getHotelId(branch.name, [branch]));
       const path = `hotels/${hotelId}`;
@@ -510,6 +560,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? branch.status
           : 'active';
         if (snap.exists()) {
+          // Server-authoritative conflict resolution: do not overwrite strictly newer server doc
+          if (baseUpdatedAt) {
+            const serverMs = toServerMillis(snap.data()?.updatedAt);
+            if (serverMs > baseUpdatedAt + CLOCK_SKEW_TOLERANCE_MS) {
+              return true;
+            }
+          }
           await updateDoc(ref, {
             name: clampStr(branch.name, 140, 'Hotel Branch'),
             city: clampStr(branch.city, 80, 'Lagos'),
@@ -530,6 +587,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         return true;
       } catch (error) {
+        if (isTransientNetworkError(error)) return false;
+        if (isAuthError(error)) throw new Error('permission-denied');
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
@@ -606,12 +665,22 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const syncHotelRoomToCloud = useCallback(
-    async (branchName: string, room: Room, branches: HotelBranch[] = []): Promise<boolean> => {
+    async (branchName: string, room: Room, branches: HotelBranch[] = [], baseUpdatedAt?: number): Promise<boolean> => {
       const hotelId = sanitizeId(getHotelId(branchName, branches));
       if (!canWriteHotelTenant(hotelId)) return false;
       const roomId = sanitizeId(room.id);
       const path = `hotels/${hotelId}/rooms/${roomId}`;
       try {
+        const ref = doc(db, 'hotels', hotelId, 'rooms', roomId);
+        if (baseUpdatedAt) {
+          const existing = await getDoc(ref);
+          if (existing.exists()) {
+            const serverMs = toServerMillis(existing.data()?.updatedAt);
+            if (serverMs > baseUpdatedAt + CLOCK_SKEW_TOLERANCE_MS) {
+              return true;
+            }
+          }
+        }
         const status = ['available', 'occupied', 'reserved', 'cleaning', 'maintenance'].includes(room.status)
           ? room.status
           : 'available';
@@ -630,9 +699,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (room.coverImage && room.coverImage.startsWith('http')) {
           payload.coverImage = clampStr(room.coverImage, 500);
         }
-        await setDoc(doc(db, 'hotels', hotelId, 'rooms', roomId), payload);
+        await setDoc(ref, payload);
         return true;
       } catch (error) {
+        if (isTransientNetworkError(error)) return false;
+        if (isAuthError(error)) throw new Error('permission-denied');
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
@@ -640,12 +711,22 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const syncHotelServiceToCloud = useCallback(
-    async (branchName: string, item: RoomServiceItem, branches: HotelBranch[] = []): Promise<boolean> => {
+    async (branchName: string, item: RoomServiceItem, branches: HotelBranch[] = [], baseUpdatedAt?: number): Promise<boolean> => {
       const hotelId = sanitizeId(getHotelId(branchName, branches));
       if (!canWriteHotelTenant(hotelId)) return false;
       const serviceId = sanitizeId(item.id);
       const path = `hotels/${hotelId}/services/${serviceId}`;
       try {
+        const ref = doc(db, 'hotels', hotelId, 'services', serviceId);
+        if (baseUpdatedAt) {
+          const existing = await getDoc(ref);
+          if (existing.exists()) {
+            const serverMs = toServerMillis(existing.data()?.updatedAt);
+            if (serverMs > baseUpdatedAt + CLOCK_SKEW_TOLERANCE_MS) {
+              return true;
+            }
+          }
+        }
         const payload: Record<string, unknown> = {
           hotelId,
           branch: clampStr(branchName, 140, 'Hotel Branch'),
@@ -660,9 +741,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (item.image && item.image.startsWith('http')) {
           payload.image = clampStr(item.image, 500);
         }
-        await setDoc(doc(db, 'hotels', hotelId, 'services', serviceId), payload);
+        await setDoc(ref, payload);
         return true;
       } catch (error) {
+        if (isTransientNetworkError(error)) return false;
+        if (isAuthError(error)) throw new Error('permission-denied');
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
@@ -670,7 +753,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const syncHotelScheduleToCloud = useCallback(
-    async (branchName: string, schedule: HotelActivitySchedule, branches: HotelBranch[] = []): Promise<boolean> => {
+    async (branchName: string, schedule: HotelActivitySchedule, branches: HotelBranch[] = [], baseUpdatedAt?: number): Promise<boolean> => {
       const hotelId = sanitizeId(getHotelId(branchName, branches));
       if (!firebaseUser?.emailVerified || !canWriteHotelTenant(hotelId)) return false;
       const scheduleId = sanitizeId(schedule.id);
@@ -678,6 +761,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         const ref = doc(db, 'hotels', hotelId, 'schedules', scheduleId);
         const snap = await getDoc(ref);
+        if (snap.exists() && baseUpdatedAt) {
+          const serverMs = toServerMillis(snap.data()?.updatedAt);
+          if (serverMs > baseUpdatedAt + CLOCK_SKEW_TOLERANCE_MS) {
+            return true;
+          }
+        }
         const baseFields: Record<string, unknown> = {
           hotelId,
           branch: clampStr(branchName, 140, 'Hotel Branch'),
@@ -702,6 +791,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         return true;
       } catch (error) {
+        if (isTransientNetworkError(error)) return false;
+        if (isAuthError(error)) throw new Error('permission-denied');
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
@@ -724,6 +815,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const recordId = sanitizeId(params.recordId);
       const path = `hotels/${hotelId}/records/${recordId}`;
       try {
+        const ref = doc(db, 'hotels', hotelId, 'records', recordId);
+        // Duplicate prevention: acknowledge without recreating if record already exists on server
+        const existing = await getDoc(ref);
+        if (existing.exists()) {
+          return true;
+        }
         const payload: Record<string, unknown> = {
           hotelId,
           ownerId: sanitizeId(firebaseUser.uid),
@@ -737,9 +834,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (typeof params.amount === 'number' && params.amount >= 0) {
           payload.amount = Math.min(1000000000, params.amount);
         }
-        await setDoc(doc(db, 'hotels', hotelId, 'records', recordId), payload);
+        await setDoc(ref, payload);
         return true;
       } catch (error) {
+        if (isTransientNetworkError(error)) return false;
+        if (isAuthError(error)) throw new Error('permission-denied');
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },

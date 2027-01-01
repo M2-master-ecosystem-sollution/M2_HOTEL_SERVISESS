@@ -6,6 +6,7 @@ import {
   FolderOpen
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 
 interface UploadRoomImagesModalProps {
   onClose: () => void;
@@ -22,6 +23,7 @@ export const UploadRoomImagesModal: React.FC<UploadRoomImagesModalProps> = ({
     categories, updateRoomMediaAndPricing, rooms, branches,
     activePortal, currentRole, lockedHotelBranch, selectedBranch
   } = useApp();
+  const { showToast } = useToast();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -81,7 +83,7 @@ export const UploadRoomImagesModal: React.FC<UploadRoomImagesModalProps> = ({
 
   const handleAddPresetPhoto = (url: string) => {
     if (uploadedPhotos.length >= 20) {
-      alert('Maximum limit of 20 photos reached.');
+      showToast('Maximum limit of 20 photos reached.', 'error');
       return;
     }
     if (!uploadedPhotos.includes(url)) {
@@ -94,7 +96,7 @@ export const UploadRoomImagesModal: React.FC<UploadRoomImagesModalProps> = ({
   const handleAddCustomPhoto = () => {
     if (!customPhotoInput.trim()) return;
     if (uploadedPhotos.length >= 20) {
-      alert('Maximum limit of 20 photos reached.');
+      showToast('Maximum limit of 20 photos reached.', 'error');
       return;
     }
     const next = [...uploadedPhotos, customPhotoInput.trim()];

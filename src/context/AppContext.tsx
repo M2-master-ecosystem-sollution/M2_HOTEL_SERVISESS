@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { loadStoredArray, saveStoredValue } from '../utils/safeStorage';
+import { offlineEngine, type OfflineQueuedOperation } from '../services/offlineEngine';
 import {
   LoginTheme,
   UserRole,
@@ -690,6 +691,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [typingStatus, setTypingStatus] = useState<{ [channelKey: string]: TypingStatusInfo | undefined }>({});
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => loadStoredArray('m2_notifications_v1', INITIAL_NOTIFICATIONS));
   const {
+    authReady,
+    firebaseUser,
+    userProfile,
+    isCloudAdmin,
     createCloudAuditLog,
     syncManagerAccountToCloud,
     syncReceptionAccountToCloud,
@@ -911,14 +916,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications(old => [newNotif, ...old]);
   };
 
-  // Sync timer
+  // Keep latest auth/branch refs for the silent background Offline-First Engine
+  const offlineRuntimeRef = useRef({
+    isOfflineMode,
+    authReady,
+    firebaseUser,
+    userProfile,
+    isCloudAdmin,
+    branches,
+    syncHotelRoomToCloud,
+    syncHotelServiceToCloud,
+    syncHotelScheduleToCloud,
+    syncHotelRecordToCloud,
+    syncHotelWorkspaceToCloud
+  });
+  offlineRuntimeRef.current = {
+    isOfflineMode,
+    authReady,
+    firebaseUser,
+    userProfile,
+    isCloudAdmin,
+    branches,
+    syncHotelRoomToCloud,
+    syncHotelServiceToCloud,
+    syncHotelScheduleToCloud,
+    syncHotelRecordToCloud,
+    syncHotelWorkspaceToCloud
+  };
+
+  // Register silent background Offline-First Engine (no polling, event-driven recovery)
   useEffect(() => {
-    const interval = setInterval(() => {
-      const now = new Date();
-      setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    }, 45000);
-    return () => clearInterval(interval);
+    offlineEngine.configure({
+      isOnline: () => {
+        const netOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+        return netOnline && !offlineRuntimeRef.current.isOfflineMode;
+      },
+      canExecute: (op: OfflineQueuedOperation) => {
+        const rt = offlineRuntimeRef.current;
+        if (!rt.authReady || !rt.firebaseUser?.emailVerified) return false;
+        if (op.opType === 'workspace_upsert') {
+          return rt.isCloudAdmin;
+        }
+        if (op.opType === 'record_create') {
+          return true;
+        }
+        if (rt.isCloudAdmin) return true;
+        return Boolean(
+          rt.userProfile?.branch &&
+            getHotelId(rt.userProfile.branch, rt.branches) === op.hotelId &&
+            (rt.userProfile.role === 'manager' || rt.userProfile.role === 'reception')
+        );
+      },
+      execute: async (op: OfflineQueuedOperation) => {
+        const rt = offlineRuntimeRef.current;
+        const p = op.payload as Record<string, unknown>;
+        switch (op.opType) {
+          case 'room_upsert': {
+            const room = p.room as Room | undefined;
+            const branchName = String(p.branchName || room?.branch || '');
+            if (!room || !branchName) return 'parked_permanent';
+            const ok = await rt.syncHotelRoomToCloud(branchName, room, rt.branches, op.baseUpdatedAt);
+            return ok ? 'synced' : 'retry';
+          }
+          case 'service_upsert': {
+            const item = p.item as RoomServiceItem | undefined;
+            const branchName = String(p.branchName || item?.branch || '');
+            if (!item || !branchName) return 'parked_permanent';
+            const ok = await rt.syncHotelServiceToCloud(branchName, item, rt.branches, op.baseUpdatedAt);
+            return ok ? 'synced' : 'retry';
+          }
+          case 'schedule_upsert': {
+            const schedule = p.schedule as HotelActivitySchedule | undefined;
+            const branchName = String(p.branchName || schedule?.branch || '');
+            if (!schedule || !branchName) return 'parked_permanent';
+            const ok = await rt.syncHotelScheduleToCloud(branchName, schedule, rt.branches, op.baseUpdatedAt);
+            return ok ? 'synced' : 'retry';
+          }
+          case 'workspace_upsert': {
+            const branch = p.branch as HotelBranch | undefined;
+            if (!branch) return 'parked_permanent';
+            const ok = await rt.syncHotelWorkspaceToCloud(branch, op.baseUpdatedAt);
+            return ok ? 'synced' : 'retry';
+          }
+          case 'record_create': {
+            const ok = await rt.syncHotelRecordToCloud({
+              branchName: String(p.branchName || ''),
+              recordId: String(p.recordId || op.entityId),
+              recordType: (p.recordType as 'booking' | 'order' | 'payment' | 'staff_log') || 'order',
+              title: String(p.title || 'Hotel Record'),
+              summary: typeof p.summary === 'string' ? p.summary : undefined,
+              amount: typeof p.amount === 'number' ? p.amount : undefined,
+              status: (p.status as 'pending' | 'active' | 'completed' | 'cancelled') || 'pending',
+              branches: rt.branches
+            });
+            return ok ? 'synced' : 'retry';
+          }
+          default:
+            return 'parked_permanent';
+        }
+      },
+      onServerAck: (_op, ackTimestamp) => {
+        setLastSyncTime(new Date(ackTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+    });
+
+    return () => {
+      offlineEngine.teardown();
+    };
   }, []);
+
+  // Automatically resume queued operations once auth session or online toggle restores
+  useEffect(() => {
+    if (!isOfflineMode && authReady && firebaseUser?.emailVerified) {
+      void offlineEngine.resumeAuthParkedOperations();
+    }
+  }, [isOfflineMode, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, isCloudAdmin, userProfile?.role, userProfile?.branch]);
+
+  // Silent debounced IndexedDB snapshot mirror (avoids localStorage quota pressure & never blocks UI)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void offlineEngine.saveSnapshot('core_state_v1', {
+        branchesCount: branches.length,
+        rooms,
+        roomServices,
+        schedules,
+        bookings,
+        orders,
+        payments,
+        updatedAt: Date.now()
+      });
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [branches, rooms, roomServices, schedules, bookings, orders, payments]);
 
   // Update user credentials strictly to match each of the 4 official roles
   useEffect(() => {
@@ -1436,7 +1565,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         ...prev
       ]);
-      syncHotelRoomToCloud(snap.branch, snap, branches).catch(() => {});
+      void offlineEngine.enqueue({
+        opType: 'room_upsert',
+        hotelId: getHotelId(snap.branch, branches),
+        entityId: snap.id,
+        payload: { branchName: snap.branch, room: snap },
+        actorRole: currentRole,
+        actorId: currentUser.id
+      });
     }
   };
 
@@ -1452,7 +1588,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRooms(prev => [newRoom, ...prev]);
     addAuditLog('ROOM_CREATED', `Added new Room ${roomData.number} (${roomData.type}) to ${targetBranch}`, targetBranch);
-    syncHotelRoomToCloud(targetBranch, newRoom, branches).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'room_upsert',
+      hotelId: getHotelId(targetBranch, branches),
+      entityId: newRoom.id,
+      payload: { branchName: targetBranch, room: newRoom },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
   };
 
   const deleteRoom = (id: string) => {
@@ -2063,12 +2206,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gallery: starterGallery
     });
     addAuditLog('BRANCH_CREATED', `Created new hotel, 20 sample rooms & 10 gallery photos for ${branchData.name} in ${branchData.city}`, branchData.name);
-    syncHotelWorkspaceToCloud(newBranch).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'workspace_upsert',
+      hotelId: getHotelId(newBranch.name, [newBranch]),
+      entityId: newBranch.id,
+      payload: { branch: newBranch },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
   };
 
   const updateBranch = (branchId: string, data: Partial<Omit<HotelBranch, 'id'>>) => {
     const existing = branches.find(b => b.id === branchId);
     if (!existing) return;
+    const isSuperAdmin = activePortal === 'super_admin' || currentRole === 'admin';
+    if (!isSuperAdmin && !isHotelOperator()) return;
     // Manager & Reception may only rename/update their own assigned hotel
     if (isHotelOperator() && !isSameHotel(existing.name, lockedHotelBranch)) {
       return;
@@ -2105,7 +2257,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedBranch(nextName);
       }
     }
-    syncHotelWorkspaceToCloud(updated).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'workspace_upsert',
+      hotelId: getHotelId(updated.name, [updated]),
+      entityId: updated.id,
+      payload: { branch: updated },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
     addAuditLog(
       'BRANCH_UPDATED',
       renamed ? `Updated & renamed hotel "${existing.name}" → "${nextName}"` : `Updated hotel details for "${nextName}"`,
@@ -2136,8 +2295,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudDeleted = false;
     }
 
-    // 2. Delete isolated localStorage partition for this hotel
+    // 2. Delete isolated localStorage partition and queued offline ops for this hotel
     removeHotelPartition(target);
+    void offlineEngine.clearTenantQueue(getHotelId(target.name, [target]));
 
     // 3. Remove hotel and its scoped records from application state
     setBranches(prev => prev.filter(b => b.id !== branchId));
@@ -2450,7 +2610,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         staff: [],
         gallery: starterGallery
       });
-      syncHotelWorkspaceToCloud(autoBranch).catch(() => {});
+      void offlineEngine.enqueue({
+        opType: 'workspace_upsert',
+        hotelId: getHotelId(autoBranch.name, [autoBranch]),
+        entityId: autoBranch.id,
+        payload: { branch: autoBranch },
+        actorRole: currentRole,
+        actorId: currentUser.id
+      });
       addAuditLog('BRANCH_CREATED', `Auto-registered hotel "${cleanBranch}" with 20 sample rooms & 10 gallery photos during manager provisioning for ${cleanName}.`, cleanBranch);
     }
 
@@ -4355,18 +4522,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isHotelOperator()) return;
     const timestampStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
     const targetBranch = enforceWriteBranch(params.branch);
+    let syncedRoomSnapshot: Room | null = null;
 
     setRooms(prev => {
       let updated = false;
       const nextRooms = prev.map(r => {
-        if ((params.roomId && r.id === params.roomId) || (!params.roomId && r.category === params.category && r.branch === targetBranch)) {
+        const isAllowedHotelRoom = isSameHotel(r.branch, lockedHotelBranch);
+        if (
+          isAllowedHotelRoom &&
+          ((params.roomId && r.id === params.roomId) ||
+            (!params.roomId && r.category === params.category && isSameHotel(r.branch, targetBranch)))
+        ) {
           updated = true;
           const mergedImages = Array.from(new Set([...r.images, ...params.images]));
-          return {
+          const nextRoom: Room = {
             ...r,
-            pricePerNight: params.pricePerNight,
-            weekendPrice: params.weekendPrice ?? r.weekendPrice,
-            holidayPrice: params.holidayPrice ?? r.holidayPrice,
+            pricePerNight: Math.max(0, Number.isFinite(Number(params.pricePerNight)) ? Number(params.pricePerNight) : r.pricePerNight),
+            weekendPrice: params.weekendPrice !== undefined ? Math.max(0, Number(params.weekendPrice) || 0) : r.weekendPrice,
+            holidayPrice: params.holidayPrice !== undefined ? Math.max(0, Number(params.holidayPrice) || 0) : r.holidayPrice,
             images: mergedImages.length > 0 ? mergedImages : r.images,
             coverImage: params.coverImage || params.images[0] || r.coverImage,
             tour360Url: params.tour360Url ?? r.tour360Url,
@@ -4376,6 +4549,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             lastUpdated: timestampStr,
             isApproved: true
           };
+          syncedRoomSnapshot = nextRoom;
+          return nextRoom;
         }
         return r;
       });
@@ -4386,9 +4561,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           number: `${params.category.substring(0, 2).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
           type: `${params.category} Executive Luxury`,
           category: params.category,
-          pricePerNight: params.pricePerNight,
-          weekendPrice: params.weekendPrice,
-          holidayPrice: params.holidayPrice,
+          pricePerNight: Math.max(0, Number.isFinite(Number(params.pricePerNight)) ? Number(params.pricePerNight) : 0),
+          weekendPrice: params.weekendPrice !== undefined ? Math.max(0, Number(params.weekendPrice) || 0) : undefined,
+          holidayPrice: params.holidayPrice !== undefined ? Math.max(0, Number(params.holidayPrice) || 0) : undefined,
           capacity: 2,
           status: 'available',
           checkInStatus: 'none',
@@ -4404,10 +4579,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           lastUpdated: timestampStr,
           isApproved: true
         };
+        syncedRoomSnapshot = newRoomRecord;
         return [...nextRooms, newRoomRecord];
       }
       return nextRooms;
     });
+
+    if (syncedRoomSnapshot) {
+      const snap = syncedRoomSnapshot as Room;
+      void offlineEngine.enqueue({
+        opType: 'room_upsert',
+        hotelId: getHotelId(snap.branch, branches),
+        entityId: snap.id,
+        payload: { branchName: snap.branch, room: snap },
+        actorRole: currentRole,
+        actorId: currentUser.id
+      });
+    }
 
     const historyItem: UploadHistoryItem = {
       id: getUniqueId('upl'),
@@ -4421,7 +4609,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       branch: targetBranch
     };
     setUploadHistory(prev => [historyItem, ...prev]);
-    addAuditLog('ROOM_GALLERY_UPDATED', `Uploaded ${params.images.length} photos and set rate ₦${params.pricePerNight.toLocaleString()} for ${params.category}`);
+    addAuditLog('ROOM_GALLERY_UPDATED', `Uploaded ${params.images.length} photos and set rate ₦${params.pricePerNight.toLocaleString()} for ${params.category}`, targetBranch);
   };
 
   const deleteRoomImage = (roomId: string, imageUrl: string) => {
@@ -4465,16 +4653,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       branch: targetBranch
     }, ...prev]);
 
-    syncHotelRecordToCloud({
-      branchName: targetBranch,
-      recordId: newOrder.id,
-      recordType: 'order',
-      title: `${orderData.serviceType} Order — Room ${orderData.roomNumber}`,
-      summary: `${orderData.guestName} requested ${orderData.items.map(i => i.title).join(', ')}`,
-      amount: orderData.totalAmount,
-      status: 'pending',
-      branches
-    }).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'record_create',
+      hotelId: getHotelId(targetBranch, branches),
+      entityId: newOrder.id,
+      payload: {
+        branchName: targetBranch,
+        recordId: newOrder.id,
+        recordType: 'order',
+        title: `${orderData.serviceType} Order — Room ${orderData.roomNumber}`,
+        summary: `${orderData.guestName} requested ${orderData.items.map(i => i.title).join(', ')}`,
+        amount: orderData.totalAmount,
+        status: 'pending'
+      },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
   };
 
   const updateOrderStatus = (id: string, status: Order['status']) => {
@@ -4497,12 +4691,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRoomServices(prev => [newItem, ...prev]);
     addAuditLog('HOTEL_ITEM_UPLOADED', `Uploaded item "${newItem.title}" (${newItem.category}) to ${targetBranch}`, targetBranch);
-    syncHotelServiceToCloud(targetBranch, newItem, branches).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'service_upsert',
+      hotelId: getHotelId(targetBranch, branches),
+      entityId: newItem.id,
+      payload: { branchName: targetBranch, item: newItem },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
     return newItem;
   };
 
   const updateRoomServiceItem = (id: string, updates: Partial<RoomServiceItem>) => {
     if (!isHotelOperator()) return;
+    let updatedItemSnapshot: RoomServiceItem | null = null;
     setRoomServices(prev => prev.map(item => {
       if (item.id !== id) return item;
       if (!isSameHotel(item.branch, lockedHotelBranch)) {
@@ -4519,10 +4721,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         branch: nextBranch,
         hotelId: getHotelId(nextBranch, branches)
       };
-      addAuditLog('HOTEL_ITEM_UPDATED', `Updated service "${nextItem.title}" — ₦${nextItem.price.toLocaleString()}`, nextBranch);
-      syncHotelServiceToCloud(nextBranch, nextItem, branches).catch(() => {});
+      updatedItemSnapshot = nextItem;
       return nextItem;
     }));
+    if (updatedItemSnapshot) {
+      const snap = updatedItemSnapshot as RoomServiceItem;
+      addAuditLog('HOTEL_ITEM_UPDATED', `Updated service "${snap.title}" — ₦${snap.price.toLocaleString()}`, snap.branch);
+      void offlineEngine.enqueue({
+        opType: 'service_upsert',
+        hotelId: getHotelId(snap.branch, branches),
+        entityId: snap.id,
+        payload: { branchName: snap.branch, item: snap },
+        actorRole: currentRole,
+        actorId: currentUser.id
+      });
+    }
   };
 
   const deleteRoomServiceItem = (id: string) => {
@@ -4556,7 +4769,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setSchedules(prev => [newSchedule, ...prev]);
     addAuditLog('HOTEL_SCHEDULE_CREATED', `Scheduled "${newSchedule.title}" on ${newSchedule.date} for ${targetBranch}`, targetBranch);
-    syncHotelScheduleToCloud(targetBranch, newSchedule, branches).catch(() => {});
+    void offlineEngine.enqueue({
+      opType: 'schedule_upsert',
+      hotelId: getHotelId(targetBranch, branches),
+      entityId: newSchedule.id,
+      payload: { branchName: targetBranch, schedule: newSchedule },
+      actorRole: currentRole,
+      actorId: currentUser.id
+    });
     return newSchedule;
   };
 
@@ -4565,15 +4785,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updates: Partial<Pick<HotelActivitySchedule, 'title' | 'category' | 'date' | 'startTime' | 'endTime' | 'location' | 'description' | 'status'>>
   ) => {
     if (!isHotelOperator()) return;
+    let updatedScheduleSnapshot: HotelActivitySchedule | null = null;
     setSchedules(prev => prev.map(sc => {
       if (sc.id !== id) return sc;
       if (!isSameHotel(sc.branch, lockedHotelBranch)) {
         return sc;
       }
       const next = { ...sc, ...updates };
-      syncHotelScheduleToCloud(next.branch, next, branches).catch(() => {});
+      updatedScheduleSnapshot = next;
       return next;
     }));
+    if (updatedScheduleSnapshot) {
+      const snap = updatedScheduleSnapshot as HotelActivitySchedule;
+      void offlineEngine.enqueue({
+        opType: 'schedule_upsert',
+        hotelId: getHotelId(snap.branch, branches),
+        entityId: snap.id,
+        payload: { branchName: snap.branch, schedule: snap },
+        actorRole: currentRole,
+        actorId: currentUser.id
+      });
+    }
   };
 
   const deleteHotelSchedule = (id: string) => {
@@ -4590,12 +4822,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const triggerSync = () => {
     setIsSyncing(true);
-    setTimeout(() => {
-      setIsSyncing(false);
-      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      setLastSyncTime(nowStr);
-      setShowSyncModal(true);
-    }, 900);
+    void offlineEngine
+      .flush()
+      .then(() => {
+        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLastSyncTime(nowStr);
+      })
+      .finally(() => {
+        setIsSyncing(false);
+        setShowSyncModal(true);
+      });
   };
 
   const triggerRefresh = () => {

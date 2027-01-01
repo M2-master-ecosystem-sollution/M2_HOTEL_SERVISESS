@@ -14,7 +14,8 @@ export type RealTimeEventType =
   | 'TYPING_START'
   | 'TYPING_STOP'
   | 'CALL_EVENT'
-  | 'PRESENCE_SYNC';
+  | 'PRESENCE_SYNC'
+  | 'QUEUE_SYNC_SIGNAL';
 
 export interface RealTimePayload {
   type: RealTimeEventType;

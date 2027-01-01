@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, 
@@ -31,11 +31,21 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [isEditingDetails, setIsEditingDetails] = useState<boolean>(false);
 
-  // Edit states for Reception & Admin
+  // Edit states for Manager & Reception
   const [editPrice, setEditPrice] = useState<number>(room?.pricePerNight || 0);
   const [editWeekendPrice, setEditWeekendPrice] = useState<number>(room?.weekendPrice || 0);
   const [editHolidayPrice, setEditHolidayPrice] = useState<number>(room?.holidayPrice || 0);
   const [editDesc, setEditDesc] = useState<string>(room?.description || '');
+
+  useEffect(() => {
+    if (!room) return;
+    setPhotoIndex(initialPhotoIdx);
+    setEditPrice(room.pricePerNight || 0);
+    setEditWeekendPrice(room.weekendPrice || 0);
+    setEditHolidayPrice(room.holidayPrice || 0);
+    setEditDesc(room.description || '');
+    setIsEditingDetails(false);
+  }, [room?.id, initialPhotoIdx]);
 
   if (!room) return null;
 
@@ -295,9 +305,11 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                   {isEditingDetails ? (
                     <div className="space-y-3 bg-white/5 p-3 rounded-2xl border border-purple-500/30">
                       <div>
-                        <label className="text-[10px] text-white/60 font-semibold">Nightly Price ($)</label>
+                        <label className="text-[10px] text-white/60 font-semibold">Nightly Price (₦)</label>
                         <input 
                           type="number" 
+                          min={0}
+                          step="any"
                           value={editPrice}
                           onChange={(e) => setEditPrice(Number(e.target.value))}
                           className="w-full px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white"
@@ -305,18 +317,22 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[10px] text-white/60 font-semibold">Weekend ($)</label>
+                          <label className="text-[10px] text-white/60 font-semibold">Weekend (₦)</label>
                           <input 
                             type="number" 
+                            min={0}
+                            step="any"
                             value={editWeekendPrice}
                             onChange={(e) => setEditWeekendPrice(Number(e.target.value))}
                             className="w-full px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-white/60 font-semibold">Holiday ($)</label>
+                          <label className="text-[10px] text-white/60 font-semibold">Holiday (₦)</label>
                           <input 
                             type="number" 
+                            min={0}
+                            step="any"
                             value={editHolidayPrice}
                             onChange={(e) => setEditHolidayPrice(Number(e.target.value))}
                             className="w-full px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white"
@@ -395,7 +411,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                   className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-xs shadow-lg shadow-purple-900/40 flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <BedDouble className="w-4 h-4" />
-                  <span>Reserve Room Now (${room.pricePerNight}/night)</span>
+                  <span>Reserve Room Now ({formatCurrency(room.pricePerNight)}/night)</span>
                 </button>
               )}
 
